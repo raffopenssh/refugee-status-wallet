@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { navigate } from './route';
+import { AnchorH, useAnchorScroll } from './anchor';
 
 // Plain-language explanation of what this is and how each kind of person uses
 // it. Deliberately its own page next to the Impressum rather than help text
@@ -8,10 +9,20 @@ import { useState } from 'react';
 // behind. The in-app UI itself is translated into eight languages.
 type L = 'de' | 'en';
 
-export default function About() {
-  const [l, setL] = useState<L>(() =>
-    (navigator.languages || [navigator.language]).some(x => x.toLowerCase().startsWith('de')) ? 'de' : 'en');
+// The whole page has an address, and so does every section of it: the language
+// is the first segment (`#/about/de`), the section the second
+// (`#/about/de/ngos`). Section ids are the same in both languages on purpose —
+// switching language keeps you on the paragraph you were reading, and a link
+// sent to a German-speaking colleague survives being read in English.
+export default function About({ route }: { route: string[] }) {
+  const fromUrl = route[0] === 'de' || route[0] === 'en' ? route[0] as L : null;
+  const anchor = fromUrl ? route[1] : route[0];
+  const l: L = fromUrl
+    ?? ((navigator.languages || [navigator.language]).some(x => x.toLowerCase().startsWith('de')) ? 'de' : 'en');
+  const setL = (x: L) => navigate('/about/' + x + (anchor ? '/' + anchor : ''), true);
   const c = l === 'de' ? DE : EN;
+  const base = '/about/' + l;
+  useAnchorScroll(anchor, [l]);
   return (
     <div className="card legal about" dir="ltr">
       <div className="about-head">
@@ -24,8 +35,8 @@ export default function About() {
       <p className="lead">{c.lead}</p>
 
       {c.sections.map(s => (
-        <section key={s.h}>
-          <h3>{s.h}</h3>
+        <section key={s.id}>
+          <AnchorH base={base} id={s.id} text={s.h}>{s.h}</AnchorH>
           {s.p.map((x, i) => <p key={i}>{x}</p>)}
           {s.steps && (
             <ol className="flow">
@@ -38,13 +49,14 @@ export default function About() {
   );
 }
 
-type Sec = { h: string; p: string[]; steps?: string[] };
+type Sec = { id: string; h: string; p: string[]; steps?: string[] };
 
 const DE: { title: string; lead: string; sections: Sec[] } = {
   title: 'Was diese App macht',
   lead: 'refugeestatus.eu ist ein anonymes, fälschungssicheres Verzeichnis darüber, wo geflüchtete Menschen sind und wie lange sie warten. Es gibt keine Namen, keine Geburtsdaten, keine Aktenzeichen — und trotzdem einen Nachweis, den man vor Gericht und in der Öffentlichkeit verwenden kann.',
   sections: [
     {
+      id: 'problem',
       h: 'Das Problem',
       p: [
         'Menschen verschwinden nicht spurlos, aber sie verschwinden aus dem Blickfeld: verlegt von einem Lager ins nächste, in Schubhaft genommen, abgeschoben. Wer draußen wartet — Angehörige, Anwältinnen, NGOs — weiß oft tagelang nicht, wo jemand ist. Und niemand führt eine unabhängige Statistik darüber, wie lange Menschen tatsächlich warten.',
@@ -52,6 +64,7 @@ const DE: { title: string; lead: string; sections: Sec[] } = {
       ],
     },
     {
+      id: 'chain',
       h: 'Das Grundprinzip: nachträglich nicht änderbar',
       p: [
         'Jeder Eintrag wird an eine Kette gehängt: Der Hash eines Eintrags enthält den Hash des vorherigen. Wer einen alten Eintrag ändern oder löschen wollte, müsste alle folgenden ebenfalls neu berechnen — und das fällt sofort auf, weil jede Kette öffentlich nachprüfbar ist (`/api/audit/RS-XXXX-XXXX`).',
@@ -59,6 +72,7 @@ const DE: { title: string; lead: string; sections: Sec[] } = {
       ],
     },
     {
+      id: 'refugees',
       h: 'Für geflüchtete Menschen',
       p: ['Kostenlos, ohne Namen, ohne Papiere, auf jedem Handy — auch geliehen, auch offline.'],
       steps: [
@@ -73,6 +87,7 @@ const DE: { title: string; lead: string; sections: Sec[] } = {
       ],
     },
     {
+      id: 'ngos',
       h: 'Für Beratungsstellen, NGOs und Anwält:innen',
       p: ['Zugriff gibt es nur mit Einwilligung, und die Einwilligung läuft ab.'],
       steps: [
@@ -84,6 +99,7 @@ const DE: { title: string; lead: string; sections: Sec[] } = {
       ],
     },
     {
+      id: 'staff',
       h: 'Für Personal in Einrichtungen und Behörden',
       p: ['Der einzige Weg, wie Personal auf Fälle einwirkt, ist die Ausgabe von Erstzugangs-Stickern. Personal sieht keine Falldaten.'],
       steps: [
@@ -95,6 +111,7 @@ const DE: { title: string; lead: string; sections: Sec[] } = {
       ],
     },
     {
+      id: 'public',
       h: 'Für Öffentlichkeit, Presse und Forschung',
       p: [
         'Die öffentliche Tabelle zeigt anonyme Nummer, Status, Zeitstempel, Tage im System und gegebenenfalls die Einrichtung — nie GPS, Notizen oder Dokumente.',
@@ -104,6 +121,7 @@ const DE: { title: string; lead: string; sections: Sec[] } = {
       ],
     },
     {
+      id: 'limits',
       h: 'Was wir nicht können und nicht wollen',
       p: [
         'Wir können nicht bestätigen, dass eine Person diejenige ist, die sie zu sein behauptet — das ist der Preis der Anonymität und ausdrücklich so gewollt.',
@@ -120,6 +138,7 @@ const EN: { title: string; lead: string; sections: Sec[] } = {
   lead: 'refugeestatus.eu is an anonymous, tamper-evident record of where refugees are and how long they wait. No names, no dates of birth, no file numbers — and still a record that holds up in court and in public.',
   sections: [
     {
+      id: 'problem',
       h: 'The problem',
       p: [
         'People do not vanish without a trace, but they vanish from view: moved from one camp to the next, taken into detention, deported. Those waiting outside — relatives, lawyers, NGOs — often do not know for days where someone is. And nobody keeps an independent record of how long people actually wait.',
@@ -127,6 +146,7 @@ const EN: { title: string; lead: string; sections: Sec[] } = {
       ],
     },
     {
+      id: 'chain',
       h: 'The core idea: it cannot be changed afterwards',
       p: [
         'Every entry is appended to a chain: the hash of an entry includes the hash of the one before it. Changing or deleting an old entry would mean recomputing every entry after it — and that is immediately visible, because every chain can be checked by anyone (`/api/audit/RS-XXXX-XXXX`).',
@@ -134,6 +154,7 @@ const EN: { title: string; lead: string; sections: Sec[] } = {
       ],
     },
     {
+      id: 'refugees',
       h: 'For refugees',
       p: ['Free, no name, no papers, on any phone — borrowed phones and offline included.'],
       steps: [
@@ -148,6 +169,7 @@ const EN: { title: string; lead: string; sections: Sec[] } = {
       ],
     },
     {
+      id: 'ngos',
       h: 'For NGOs, counselling services and lawyers',
       p: ['Access exists only with consent, and consent expires.'],
       steps: [
@@ -159,6 +181,7 @@ const EN: { title: string; lead: string; sections: Sec[] } = {
       ],
     },
     {
+      id: 'staff',
       h: 'For facility and agency staff',
       p: ['The only way staff act on cases is by handing out first-login stickers. Staff see no case data.'],
       steps: [
@@ -170,6 +193,7 @@ const EN: { title: string; lead: string; sections: Sec[] } = {
       ],
     },
     {
+      id: 'public',
       h: 'For the public, press and research',
       p: [
         'The public table shows the anonymous number, status, timestamps, days in the system and possibly the facility — never GPS, notes or documents.',
@@ -179,6 +203,7 @@ const EN: { title: string; lead: string; sections: Sec[] } = {
       ],
     },
     {
+      id: 'limits',
       h: 'What we cannot and will not do',
       p: [
         'We cannot confirm that a person is who they claim to be — that is the price of anonymity, and it is intended.',

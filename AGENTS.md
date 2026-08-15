@@ -65,6 +65,22 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   Use them; do not hardcode hex values or ad-hoc radii in components.
   Buttons: base + `.primary` / `.danger` / `.ghost` / `.sm` / `.wide`.
   Every interactive control is >= 44px tall on touch.
+- **Every screen has an address** (`web/src/route.ts`, `web/src/anchor.tsx`).
+  Hash routing: `#/<tab>[/<sub>]` — `#/public`, `#/centers/directory`,
+  `#/mycase/docs`, `#/help/verify`, `#/about/en/ngos`, `#/datenschutz/daten-3-5`.
+  The hash and not a path because the app is a static bundle (a deep path would
+  404 without rewrites) and because a fragment is never sent to the server, so
+  no proxy log learns which screen of "my case" someone was on. **Nothing
+  identifying goes in the hash** — ids, rejoin/invite keys and share codes stay
+  in the query string; a bookmarked `#/mycase/docs` still hits the PIN lock
+  first and lands on the asked-for screen afterwards. `useRoute()` (a
+  `useSyncExternalStore` over `hashchange`) is the single source of truth for
+  the tab and for `View` inside `MyCase`; `navigate(path, replace)` for
+  redirects (post-check-in "back home" is a `replace`, so the back button does
+  not walk into the form again). Long pages carry per-section anchors via
+  `AnchorH` + `useAnchorScroll` — the About sections keep the same ids in both
+  languages, so switching DE/EN holds your place and a link sent to a colleague
+  survives being read in the other language.
 - **Four tabs**: public / my case / centers / help. "Centers" (`Overview`) is the
   merged former Einrichtungen + Statistik tab: KPIs, data quality, status donut,
   then the full facility directory — one row per known facility with kind,

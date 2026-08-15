@@ -8,6 +8,8 @@ import { enqueue, flushQueue, getQueue } from './offline';
 import { verifyProof, type ProofPayload } from './proof';
 import { solvePow, deviceHeaders } from './pow';
 import { saveBlob, shareFile, shareText, saveUrl, canShareFiles, canShareText, platform, qrCardPng } from './save';
+import { useRoute, navigate, clearQuery } from './route';
+import { AnchorH, useAnchorScroll } from './anchor';
 import './index.css';
 
 type Trust = 'verified' | 'active' | 'new' | 'flagged';
@@ -16,6 +18,8 @@ type Trust = 'verified' | 'active' | 'new' | 'flagged';
 type Tab = 'public' | 'mycase' | 'centers' | 'help' | 'about' | 'impressum' | 'datenschutz';
 // Screens inside an open case. One at a time, always reachable from 'home'.
 type View = 'home' | 'checkin' | 'docs' | 'share' | 'appts' | 'family' | 'history' | 'proof' | 'key';
+const TABS: Tab[] = ['public', 'mycase', 'centers', 'help', 'about', 'impressum', 'datenschutz'];
+const VIEWS: View[] = ['home', 'checkin', 'docs', 'share', 'appts', 'family', 'history', 'proof', 'key'];
 type PubRow = {
   anon_id: string; status: string | null; last_seen: string | null; checkins: number;
   center: string | null; center_type: string | null; days_in_system: number;
@@ -391,10 +395,23 @@ export default function App() {
   // needs no link at all.
   const [helper, setHelper] = useState<null | { id: string; share: string }>(
     shareView ? { id: params.get('id')!, share: params.get('share')! } : null);
-  const [helperForm, setHelperForm] = useState(false);
   const rejoinKey = params.get('rejoin') || undefined;
   const inviteKey = params.get('invite') || undefined;
-  const [tab, setTab] = useState<Tab>(shareView || rejoinKey || inviteKey ? 'mycase' : params.get('id') ? 'mycase' : 'public');
+  // Every screen has an address (see route.ts): the tab is the first hash
+  // segment, so a bookmark, a reload and the phone's back button all land
+  // where the person was instead of dumping them back on the public table.
+  const route = useRoute();
+  const tab: Tab = (TABS as string[]).includes(route[0]) ? route[0] as Tab : 'public';
+  const setTab = (x: Tab) => navigate('/' + x);
+  const helperForm = tab === 'mycase' && route[1] === 'helper';
+  const setHelperForm = (on: boolean) => navigate(on ? '/mycase/helper' : '/mycase', true);
+  // A link that carries id/rejoin/invite/share still has to work, so on first
+  // load the query decides the tab; from then on the hash owns it.
+  useEffect(() => {
+    if (route.length) return;
+    navigate(shareView || rejoinKey || inviteKey || params.get('id') ? '/mycase' : '/public', true);
+    /* eslint-disable-next-line */
+  }, []);
   // follow live browser language changes while the user hasn't chosen explicitly
   useEffect(() => {
     const onChange = () => { if (!localStorage.getItem('lang')) setLangState(detectLang()); };
@@ -402,6 +419,10 @@ export default function App() {
     return () => window.removeEventListener('languagechange', onChange);
   }, []);
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+  // Sections of the help tab (integrity, proof checker, staff tools) are
+  // addressable too: "#/help/verify" is the link you send to someone holding a
+  // printed proof code who has no idea what to do with it.
+  useAnchorScroll(tab === 'help' ? route[1] : undefined, [tab]);
 
   // offline banner + automatic replay of queued check-ins when back online
   // temporary start-page pointer to "My case" (suppresses the duplicate
@@ -438,28 +459,35 @@ export default function App() {
       </nav>
       {tab === 'public' && <>
         {hint && <StartHint t={t} onOpen={() => setTab('mycase')}
-          onHelper={() => { setHelperForm(true); setTab('mycase'); }}
+          onHelper={() => navigate('/mycase/helper')}
           onDismiss={() => setHint(false)} />}
         <PublicTable t={t} lang={lang} onOpenCase={() => setTab('mycase')} hideAdd={hint} />
         <Why lang={lang} t={t} />
       </>}
       {tab === 'mycase' && (helper
         ? <Caseworker t={t} anonId={helper.id} share={helper.share}
-            onLeave={() => { setHelper(null); setHelperForm(true); history.replaceState(null, '', '/'); }} />
+            onLeave={() => { setHelper(null); clearQuery(); navigate('/mycase/helper', true); }} />
         : helperForm
           ? <HelperEntry t={t} onOpen={(id, share) => { setHelperForm(false); setHelper({ id, share }); }}
               onCancel={() => setHelperForm(false)} />
-          : <MyCase t={t} lang={lang} presetId={params.get('id') || undefined} rejoinKey={rejoinKey} inviteKey={inviteKey}
+          : <MyCase t={t} lang={lang} route={route} presetId={params.get('id') || undefined} rejoinKey={rejoinKey} inviteKey={inviteKey}
               onHelper={() => setHelperForm(true)} />)}
-      {tab === 'centers' && <Overview t={t} />}
+      {tab === 'centers' && <Overview t={t} anchor={route[1]} />}
       {tab === 'help' && <><AboutLink t={t} onOpen={() => setTab('about')} /><Help /><Integrity t={t} /><ProofChecker t={t} /><ReviewTool t={t} /><BatchTool t={t} /></>}
-      {tab === 'about' && <About />}
-      {tab === 'impressum' && <Legal page="impressum" />}
-      {tab === 'datenschutz' && <Legal page="datenschutz" />}
+      {tab === 'about' && <About route={route.slice(1)} />}
+      {tab === 'impressum' && <Legal page="impressum" route={route.slice(1)} />}
+      {tab === 'datenschutz' && <Legal page="datenschutz" route={route.slice(1)} />}
       <footer>
         {t.privacy}
+        {/* Real hrefs, not click handlers: "copy link address" and
+            middle-click-open are how people hand a page to a colleague, and a
+            legal page nobody can link to is a legal page nobody quotes. */}
         <div className="legal-links">
-          <a onClick={() => setTab('about')}>{t.about}</a> · <a onClick={() => setTab('impressum')}>Impressum</a> · <a onClick={() => setTab('datenschutz')}>Datenschutz</a>
+          <a href="#/about" onClick={e => { e.preventDefault(); setTab('about'); }}>{t.about}</a>
+          {' · '}
+          <a href="#/impressum" onClick={e => { e.preventDefault(); setTab('impressum'); }}>Impressum</a>
+          {' · '}
+          <a href="#/datenschutz" onClick={e => { e.preventDefault(); setTab('datenschutz'); }}>Datenschutz</a>
         </div>
       </footer>
     </div>
@@ -552,7 +580,7 @@ type SortKey = 'anon_id' | 'status' | 'center' | 'days_in_system' | 'days_held' 
 // "Facilities & figures": one tab. The old split was arbitrary — the directory
 // of Einrichtungen and the per-facility numbers are the same question asked
 // twice. Figures on top, then every known facility with its counted cases.
-function Overview({ t }: { t: Record<string, string> }) {
+function Overview({ t, anchor }: { t: Record<string, string>; anchor?: string }) {
   const [d, setD] = useState<any>(null);
   const [centers, setCenters] = useState<Center[]>([]);
   const [q, setQ] = useState('');
@@ -576,6 +604,7 @@ function Overview({ t }: { t: Record<string, string> }) {
       .sort((a, b) => (b.agg?.cases || 0) - (a.agg?.cases || 0) || a.name.localeCompare(b.name));
   }, [centers, stat, q, kind]);
   const kinds = useMemo(() => [...new Set(centers.map(c => c.type))].sort(), [centers]);
+  useAnchorScroll(anchor, [!!d]);
   if (!d) return <div className="card"><p className="hint">…</p></div>;
   const total = d.by_status.reduce((s: number, r: any) => s + r.n, 0) || 1;
   const maxCases = Math.max(...d.by_center.map((c: any) => c.cases), 1);
@@ -586,7 +615,7 @@ function Overview({ t }: { t: Record<string, string> }) {
   return (
     <>
       <div className="card">
-        <h3>{t.overview}</h3>
+        <AnchorH base="/centers" id="overview" text="overview">{t.overview}</AnchorH>
         <div className="kpis">
           <div className="kpi"><div className="kpi-n">{total}</div><div className="kpi-l">{t.public}</div></div>
           <div className="kpi"><div className="kpi-n" style={{ color: SCOL.detention }}>{d.detention_over_60d.length}</div><div className="kpi-l">{t.euDetLong}</div></div>
@@ -595,7 +624,7 @@ function Overview({ t }: { t: Record<string, string> }) {
         </div>
       </div>
       <div className="card">
-        <h3>{t.qualityTitle}</h3>
+        <AnchorH base="/centers" id="quality" text="quality">{t.qualityTitle}</AnchorH>
         <div className="kpis">
           <div className="kpi">
             <div className="kpi-n">{d.data_quality?.counted ?? total}</div>
@@ -611,7 +640,7 @@ function Overview({ t }: { t: Record<string, string> }) {
         <p className="hint">{t.qualityRule}</p>
       </div>
       <div className="card">
-        <h3>{t.byStatus}</h3>
+        <AnchorH base="/centers" id="status" text="status">{t.byStatus}</AnchorH>
         <div className="donut-wrap">
           <Donut data={donut} />
           <div className="donut-legend">
@@ -626,7 +655,7 @@ function Overview({ t }: { t: Record<string, string> }) {
         </div>
       </div>
       <div className="card">
-        <h3>{t.dirTitle}</h3>
+        <AnchorH base="/centers" id="directory" text="directory">{t.dirTitle}</AnchorH>
         <div className="filters">
           <input value={q} onChange={e => setQ(e.target.value)} placeholder={t.centerSearch} />
           {kinds.length > 1 && (
@@ -1478,7 +1507,7 @@ function MyKey({ t, anonId, token, onSwitch }: { t: Record<string, string>; anon
   );
 }
 
-function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Record<string, string>; lang: Lang; presetId?: string; rejoinKey?: string; inviteKey?: string; onHelper?: () => void }) {
+function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { t: Record<string, string>; lang: Lang; route: string[]; presetId?: string; rejoinKey?: string; inviteKey?: string; onHelper?: () => void }) {
   const [anonId, setAnonId] = useState(presetId || localStorage.getItem('anon_id') || '');
   const [token, setToken] = useState(rejoinKey || inviteKey ? '' : localStorage.getItem('token') || '');
   // No welcome screen: new people land straight on "pick a PIN", returning
@@ -1517,7 +1546,13 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
   // second check-in is the moment the "this repeats" message has landed.
   const [checkins, setCheckins] = useState(0);
   const [showHow, setShowHow] = useState(false);
-  const [view, setView] = useState<View>('home');
+  // The screen inside the case is the second hash segment, so "#/mycase/docs"
+  // is a bookmark someone can put on their home screen. It is only a screen
+  // name — nothing in the hash identifies a case, and the PIN lock still runs
+  // first, so a bookmarked deep link opens the unlock screen and then the
+  // screen that was asked for.
+  const view: View = (VIEWS as string[]).includes(route[1]) ? route[1] as View : 'home';
+  const setView = (v: View, replace = false) => navigate(v === 'home' ? '/mycase' : '/mycase/' + v, replace);
   const [famCount, setFamCount] = useState(0);
   const [docMsg, setDocMsg] = useState('');
   // Phones get the label, desktop gets the sentence. Same string key plus
@@ -1600,14 +1635,14 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
       loadHist();
       // Back to the top of the case, where the receipt and "what now" live.
       // Staying on the form was the bug: on Android nothing visibly moved.
-      setView('home'); window.scrollTo({ top: 0, behavior: 'smooth' });
+      setView('home', true); window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
       // offline: queue locally, replayed automatically when back online. The
       // receipt still appears — saying nothing is what made people tap again.
       enqueue({ path: '/api/checkin', body, token });
       bumpCheckins(); setNote('');
       setReceipt({ ...shown, ts: new Date().toISOString(), queued: true });
-      setView('home'); window.scrollTo({ top: 0, behavior: 'smooth' });
+      setView('home', true); window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally { setSending(false); }
   };
 
@@ -1725,7 +1760,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
   };
 
   const now = Date.now();
-  const openSession = (s: Session) => { setAnonId(s.anon_id); setToken(s.token); setMode('case'); history.replaceState(null, '', '/'); };
+  const openSession = (s: Session) => { setAnonId(s.anon_id); setToken(s.token); setMode('case'); clearQuery(); };
 
   if (mode === 'new') return <NewCase t={t} lang={lang} onHave={() => setMode('rejoin')} onDone={openSession} onHelper={onHelper} />;
   if (mode === 'locked') return <Unlock t={t} anonId={anonId} token={token} onOpen={() => setMode('case')} onSwitch={() => setMode('rejoin')} />;
@@ -2224,7 +2259,7 @@ function ProofChecker({ t }: { t: Record<string, string> }) {
   };
   return (
     <div className="card">
-      <h3>{t.proofCheckTitle}</h3>
+      <AnchorH base="/help" id="verify" text="verify">{t.proofCheckTitle}</AnchorH>
       <p className="hint">{t.proofCheckHint}</p>
       {scanning ? (
         <div className="cam-wrap">
@@ -2701,8 +2736,8 @@ function Integrity({ t }: { t: Record<string, string> }) {
   useEffect(() => { fetch('/api/integrity').then(r => r.json()).then(setD).catch(() => {}); }, []);
   if (!d) return null;
   return (
-    <div className="card">
-      <h3>{t.qualityTitle}</h3>
+    <div className="card" id="integrity">
+      <AnchorH base="/help" id="integrity-h" text="integrity">{t.qualityTitle}</AnchorH>
       <p className="hint">{t.qualityRule}</p>
       <div className="kpis">
         {(['verified', 'active', 'new', 'flagged'] as const).map(k => (
@@ -2790,7 +2825,7 @@ function ReviewTool({ t }: { t: Record<string, string> }) {
   return (
     <div className="card">
       <div className="btnrow" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3 style={{ margin: 0 }}>{t.reviewTitle}</h3>
+        <AnchorH base="/help" id="review" className="flush" text="review">{t.reviewTitle}</AnchorH>
         <button className="sm ghost" onClick={() => setOpen(o => !o)}>{open ? t.hide : t.load}</button>
       </div>
       {open && (
@@ -2875,7 +2910,7 @@ function BatchTool({ t }: { t: Record<string, string> }) {
 
   return (
     <div className="card">
-      <h3>{t.batchTitle}</h3>
+      <AnchorH base="/help" id="batches" text="batches">{t.batchTitle}</AnchorH>
       <p className="hint">{t.batchHint}</p>
       {!batch ? (
         <>

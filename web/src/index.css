@@ -1169,3 +1169,18 @@ button.busy::after {
   border-top-color: var(--accent); animation: rc-spin 0.7s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) { .filebtn.busy::after { animation: none; } }
+
+/* Linkable headings (anchor.tsx). The "#" only appears on hover or keyboard
+   focus so the prose stays quiet, but it is always focusable — a section you
+   cannot link to is a section that gets paraphrased instead of cited.
+   scroll-margin keeps a jumped-to heading clear of the sticky bits above. */
+.anchored { position: relative; scroll-margin-top: 72px; }
+.anchored.flush { margin: 0; }
+.anchor-link {
+  margin-inline-start: 6px; color: var(--muted); text-decoration: none;
+  font-weight: 400; opacity: 0; transition: opacity 0.16s var(--ease);
+}
+.anchored:hover .anchor-link, .anchor-link:focus-visible { opacity: 1; }
+.anchor-link:hover { color: var(--accent); }
+[id] { scroll-margin-top: 72px; }
+@media (prefers-reduced-motion: reduce) { .anchor-link { transition: none; } }

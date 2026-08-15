@@ -102,6 +102,9 @@ export default function App() {
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
 
   // offline banner + automatic replay of queued check-ins when back online
+  // temporary start-page pointer to "My case" (suppresses the duplicate
+  // add-case card while it is up, reappears 7 days after being dismissed)
+  const [hint, setHint] = useState(() => Date.now() >= Number(localStorage.getItem('start_hint_hidden_until') || 0));
   const [online, setOnline] = useState(navigator.onLine);
   const [flushed, setFlushed] = useState(0);
   useEffect(() => {
@@ -129,7 +132,11 @@ export default function App() {
         {(['public', 'mycase', 'centers', 'stats', 'help'] as Tab[]).map(x =>
           <button key={x} className={tab === x ? 'on' : ''} onClick={() => setTab(x)}>{t[x as 'public']}</button>)}
       </nav>
-      {tab === 'public' && <><PublicTable t={t} lang={lang} onOpenCase={() => setTab('mycase')} /><Why lang={lang} /></>}
+      {tab === 'public' && <>
+        {hint && <StartHint t={t} onOpen={() => setTab('mycase')} onDismiss={() => setHint(false)} />}
+        <PublicTable t={t} lang={lang} onOpenCase={() => setTab('mycase')} hideAdd={hint} />
+        <Why lang={lang} />
+      </>}
       {tab === 'stats' && <Stats t={t} />}
       {tab === 'mycase' && (shareView
         ? <Caseworker t={t} anonId={params.get('id')!} share={params.get('share')!} />
@@ -144,6 +151,30 @@ export default function App() {
           <a onClick={() => setTab('impressum')}>Impressum</a> · <a onClick={() => setTab('datenschutz')}>Datenschutz</a>
         </div>
       </footer>
+    </div>
+  );
+}
+
+// Temporary, dismissible pointer to "My case" on the start page. Stressed
+// first-time visitors otherwise read the public table as the whole product.
+// It reappears after 7 days if the person never opened a case, and turns into
+// a "continue" shortcut once a case exists on this device.
+function StartHint({ t, onOpen, onDismiss }: { t: Record<string, string>; onOpen: () => void; onDismiss: () => void }) {
+  const has = !!localStorage.getItem('token');
+  const dismiss = () => {
+    localStorage.setItem('start_hint_hidden_until', String(Date.now() + 7 * 864e5));
+    onDismiss();
+  };
+  return (
+    <div className="starthint">
+      <div className="sh-body">
+        <b>{has ? t.continueCase : t.startHintTitle}</b>
+        <p>{has ? t.accessHint : t.startHintBody}</p>
+      </div>
+      <div className="sh-actions">
+        <button className="primary" onClick={onOpen}>{has ? t.continueCase : t.mycase}</button>
+        <button className="ghost" onClick={dismiss}>{t.notNow}</button>
+      </div>
     </div>
   );
 }
@@ -267,7 +298,7 @@ function Stats({ t }: { t: Record<string, string> }) {
   );
 }
 
-function PublicTable({ t, lang, onOpenCase }: { t: Record<string, string>; lang: Lang; onOpenCase: () => void }) {
+function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, string>; lang: Lang; onOpenCase: () => void; hideAdd?: boolean }) {
   const [rows, setRows] = useState<PubRow[]>([]);
   const [q, setQ] = useState('');
   const [st, setSt] = useState('');
@@ -302,14 +333,16 @@ function PublicTable({ t, lang, onOpenCase }: { t: Record<string, string>; lang:
     <th className="sortable" onClick={() => clickSort(k)}>{label}{sort === k ? (dir === 1 ? ' \u2191' : ' \u2193') : ''}</th>
   );
 
-  if (adding) return <Register t={t} lang={lang} onBack={() => setAdding(false)} onDone={onOpenCase} />;
+  if (adding) return <NewCase t={t} lang={lang} onBack={() => setAdding(false)} onDone={onOpenCase} />;
 
   return (
     <>
-      <div className="add-case" onClick={() => setAdding(true)} role="button">
-        <span className="plus">+</span>
-        <div><b>{t.addCase}</b><div className="hint">{t.addCaseHint}</div></div>
-      </div>
+      {!hideAdd && (
+        <div className="add-case" onClick={() => setAdding(true)} role="button">
+          <span className="plus">+</span>
+          <div><b>{t.addCase}</b><div className="hint">{t.addCaseHint}</div></div>
+        </div>
+      )}
       <div className="card">
         <div className="filters">
           <input value={q} onChange={e => setQ(e.target.value)} placeholder={t.filterPh} />
@@ -408,78 +441,143 @@ function saveSession(s: Session, rejoinKey?: string) {
   if (rejoinKey) localStorage.setItem('rejoin_key', rejoinKey);
 }
 
-// One-tap registration. Server assigns a random 6-digit PIN (user may choose
-// their own). Result screen = the ONE thing to save: QR + link + PIN.
-function Register({ t, lang, onBack, onDone }: { t: Record<string, string>; lang: Lang; onBack: () => void; onDone: (s: Session) => void }) {
-  const [res, setRes] = useState<{ anon_id: string; token: string; pin: string; rejoin_key: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [ownPin, setOwnPin] = useState(false);
-  const [pin, setPin] = useState('');
+// Render any QR <svg> to a PNG the phone can keep in its photo roll.
+async function qrToPng(svg: SVGElement, size = 720): Promise<Blob | null> {
+  const xml = new XMLSerializer().serializeToString(svg);
+  const url = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(xml)));
+  const img = await new Promise<HTMLImageElement | null>(ok => {
+    const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = url;
+  });
+  if (!img) return null;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size);
+  ctx.drawImage(img, 0, 0, size, size);
+  return new Promise(ok => c.toBlob(b => ok(b), 'image/png'));
+}
+
+// THE screen nobody may lose: QR + link + PIN, with real save actions and a
+// gentle gate before continuing. Used after creating a case, after claiming a
+// pre-printed sticker, and from the "my key" panel inside the case.
+function KeepCard({ t, anonId, pin, rejoinKey, onDone, doneLabel, compact }: {
+  t: Record<string, string>; anonId: string; pin?: string; rejoinKey: string;
+  onDone?: () => void; doneLabel?: string; compact?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
-  const doReg = async (chosenPin?: string) => {
-    setBusy(true);
-    const r = await fetch('/api/register', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lang, ...(chosenPin ? { pin: chosenPin } : {}) }),
-    });
-    const d = await r.json();
-    setBusy(false);
-    if (!r.ok) return;
-    setRes(d);
-    saveSession(d, d.rejoin_key);
+  const [saved, setSaved] = useState(false);
+  const [nudge, setNudge] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const link = `${location.origin}/?rejoin=${rejoinKey}`;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(link); setCopied(true); setSaved(true); setTimeout(() => setCopied(false), 2000); } catch { /* ignore */ }
   };
-  const link = res ? `${location.origin}/?rejoin=${res.rejoin_key}` : '';
-  const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* ignore */ } };
-  if (res) {
-    return (
-      <div className="card center-card">
-        <div className="secret"><b>! {t.saveLink}</b><div className="hint" style={{ marginTop: 4 }}>{t.screenshotHint}</div></div>
-        <div className="save-grid">
-          <div className="save-qr"><QRCodeSVG value={link} size={180} marginSize={2} /></div>
-          <div className="save-facts">
-            <label>{t.yourId}</label>
-            <div className="mono big-id">{res.anon_id}</div>
-            <label>{t.pinYour}</label>
-            <div className="big-pin">{res.pin}</div>
-            <p className="hint">{t.pinRemember}</p>
-          </div>
-        </div>
-        <label>{t.rejoinLink}</label>
-        <div className="linkrow">
-          <span className="mono linktext">{link}</span>
-          <button onClick={copy}>{copied ? t.copied : t.copyLink}</button>
-        </div>
-        <button className="primary wide" onClick={() => onDone(res)}>{t.openCase}</button>
-      </div>
-    );
-  }
+  const download = async () => {
+    const svg = boxRef.current?.querySelector('svg');
+    if (!svg) return;
+    const png = await qrToPng(svg as SVGElement);
+    if (!png) return;
+    const file = new File([png], `refugeestatus-${anonId}.png`, { type: 'image/png' });
+    // On phones, the share sheet lands the image straight in the gallery.
+    const nav = navigator as Navigator & { canShare?: (d: any) => boolean };
+    if (nav.share && nav.canShare?.({ files: [file] })) {
+      try { await nav.share({ files: [file], title: anonId }); setSaved(true); return; } catch { /* fall through */ }
+    }
+    const u = URL.createObjectURL(png);
+    const a = document.createElement('a');
+    a.href = u; a.download = file.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(u), 4000);
+    setSaved(true);
+  };
+  const cont = () => { if (!saved && !nudge) { setNudge(true); return; } onDone?.(); };
   return (
-    <div className="card center-card">
-      <p className="hint">{t.addCaseHint}</p>
-      {!ownPin ? (
+    <div className="keep">
+      {!compact && <div className="keep-head"><b>! {t.keepSafeTitle}</b></div>}
+      <div className="save-grid">
+        <div className="save-qr" ref={boxRef}><QRCodeSVG value={link} size={180} marginSize={2} /></div>
+        <div className="save-facts">
+          <label>{t.yourId}</label>
+          <div className="mono big-id">{anonId}</div>
+          {pin && <><label>{t.pinYour}</label><div className="big-pin">{pin}</div></>}
+        </div>
+      </div>
+      <ol className="keep-steps">
+        <li>{t.keepStep1.replace(/^1\.\s*/, '')}</li>
+        <li>{t.keepStep2.replace(/^2\.\s*/, '')}</li>
+        <li>{t.keepStep3.replace(/^3\.\s*/, '')}</li>
+      </ol>
+      <div className="btnrow keep-actions">
+        <button className="primary" onClick={download}>{t.downloadQr}</button>
+        <button onClick={copy}>{copied ? t.copied : t.copyLink}</button>
+        <button onClick={() => window.print()}>{t.printBtn}</button>
+      </div>
+      <div className="linkrow"><span className="mono linktext">{link}</span></div>
+      {onDone && (
         <>
-          <button className="primary wide" disabled={busy} onClick={() => doReg()}>{t.registerBtn}</button>
-          <div className="btnrow" style={{ justifyContent: 'center' }}>
-            <button onClick={() => setOwnPin(true)}>{t.pinChoose}</button>
-            <button onClick={onBack}>←</button>
-          </div>
-        </>
-      ) : (
-        <>
-          <label>{t.pinYour}</label>
-          <PinPad value={pin} onChange={setPin} />
-          <div className="btnrow" style={{ justifyContent: 'center' }}>
-            <button className="primary" disabled={busy || pin.length !== 6} onClick={() => doReg(pin)}>{t.pinKeep}</button>
-            <button onClick={() => { setOwnPin(false); setPin(''); }}>←</button>
-          </div>
+          {nudge && !saved && (
+            <div className="nudge">
+              <p className="err">{t.notSavedWarn}</p>
+              <button className="primary wide" onClick={download}>{t.saveNow}</button>
+            </div>
+          )}
+          <button className={`wide ${saved ? 'primary' : ''}`} onClick={cont}>{doneLabel || t.savedBtn}</button>
         </>
       )}
     </div>
   );
 }
 
+// One-stop registration: pick a PIN (or take a suggested one) and the case
+// exists. No welcome screen, no second step, no separate "choose PIN" branch.
+function NewCase({ t, lang, onBack, onHave, onDone }: { t: Record<string, string>; lang: Lang; onBack?: () => void; onHave?: () => void; onDone: (s: Session) => void }) {
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [res, setRes] = useState<{ anon_id: string; token: string; pin: string; rejoin_key: string } | null>(null);
+  const create = async (chosen: string) => {
+    if (chosen.length !== 6) return;
+    setBusy(true); setErr('');
+    try {
+      const r = await fetch('/api/register', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lang, pin: chosen }),
+      });
+      const d = await r.json();
+      if (!r.ok) { setErr(d.error || '?'); return; }
+      setRes(d); saveSession(d, d.rejoin_key);
+    } catch { setErr(t.offline); } finally { setBusy(false); }
+  };
+  if (res) {
+    return (
+      <div className="card center-card">
+        <KeepCard t={t} anonId={res.anon_id} pin={res.pin} rejoinKey={res.rejoin_key} onDone={() => onDone(res)} />
+      </div>
+    );
+  }
+  return (
+    <div className="card center-card">
+      <h3>{t.entryNew}</h3>
+      <p className="hint">{t.newCaseHint}</p>
+      <label>{t.pinPick}</label>
+      <PinPad value={pin} onChange={v => { setPin(v); setErr(''); }} onDone={create} />
+      <button className="primary wide" disabled={busy || pin.length !== 6} onClick={() => create(pin)}>{t.createBtn}</button>
+      <div className="btnrow" style={{ justifyContent: 'center' }}>
+        <button onClick={() => setPin(String(Math.floor(Math.random() * 1e6)).padStart(6, '0'))}>{t.pinSuggest}</button>
+        {onBack && <button onClick={onBack}>← {t.back}</button>}
+      </div>
+      {err && <p className="err">{err}</p>}
+      {onHave && (
+        <div className="alt-path">
+          <span>{t.entryHave}</span>
+          <button onClick={onHave}>{t.rejoinTitle}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Rejoin: link / camera QR / screenshot QR, always followed by the 6-digit PIN.
-function Rejoin({ t, presetKey, onBack, onDone }: { t: Record<string, string>; presetKey?: string; onBack: () => void; onDone: (s: Session) => void }) {
+function Rejoin({ t, presetKey, onBack, onNew, onDone }: { t: Record<string, string>; presetKey?: string; onBack: () => void; onNew?: () => void; onDone: (s: Session) => void }) {
   const [key, setKey] = useState(presetKey || localStorage.getItem('rejoin_key') || '');
   const [pin, setPin] = useState('');
   const [err, setErr] = useState('');
@@ -537,7 +635,7 @@ function Rejoin({ t, presetKey, onBack, onDone }: { t: Record<string, string>; p
   return (
     <div className="card center-card">
       <h3>{t.rejoinTitle}</h3>
-      <p className="hint">{t.rejoinHint}</p>
+      <p className="hint">{key ? t.pinEnter : t.scanFirst}</p>
       {!key && (
         <>
           {scanning ? (
@@ -574,6 +672,11 @@ function Rejoin({ t, presetKey, onBack, onDone }: { t: Record<string, string>; p
           ? <button onClick={() => { setKey(''); setPin(''); setErr(''); }}>← {t.back}</button>
           : <button onClick={onBack}>← {t.back}</button>}
       </div>
+      <details className="lost">
+        <summary>{t.lostTitle}</summary>
+        <p className="hint">{t.lostBody}</p>
+        {onNew && <button className="wide" onClick={onNew}>{t.entryNew} — {t.createBtn}</button>}
+      </details>
     </div>
   );
 }
@@ -619,13 +722,8 @@ function ClaimInvite({ t, lang, inviteKey, onRejoin, onDone }: { t: Record<strin
   if (res) {
     return (
       <div className="card center-card">
-        <div className="secret"><b>! {t.pinRemember}</b></div>
-        <label>{t.yourId}</label>
-        <div className="mono big-id">{res.anon_id}</div>
-        <label>{t.pinYour}</label>
-        <div className="big-pin">{res.pin}</div>
+        <KeepCard t={t} anonId={res.anon_id} pin={res.pin} rejoinKey={res.rejoin_key} onDone={() => onDone(res)} />
         <p className="hint">{t.inviteHint}</p>
-        <button className="primary wide" onClick={() => onDone(res)}>{t.openCase}</button>
       </div>
     );
   }
@@ -634,9 +732,72 @@ function ClaimInvite({ t, lang, inviteKey, onRejoin, onDone }: { t: Record<strin
       <h3>{t.inviteTitle}</h3>
       <p className="hint">{t.inviteHint}</p>
       <label>{t.pinYour}</label>
-      <PinPad value={pin} onChange={v => { setPin(v); setErr(''); }} />
+      <PinPad value={pin} onChange={v => { setPin(v); setErr(''); }} onDone={claim} />
       <button className="primary wide" disabled={busy || pin.length !== 6} onClick={() => claim(pin)}>{t.inviteClaim}</button>
+      <div className="btnrow" style={{ justifyContent: 'center' }}>
+        <button onClick={() => setPin(String(Math.floor(Math.random() * 1e6)).padStart(6, '0'))}>{t.pinSuggest}</button>
+      </div>
       {err && <p className="err">{err}</p>}
+    </div>
+  );
+}
+
+// "My key" panel inside the case: shows the QR/link to keep, lets the owner
+// change the PIN without invalidating the QR they already photographed, and
+// (deliberately behind a confirm) replace the QR if it was lost or seen.
+function MyKey({ t, anonId, token, onSwitch }: { t: Record<string, string>; anonId: string; token: string; onSwitch: () => void }) {
+  const [rejoinKey, setRejoinKey] = useState(localStorage.getItem('rejoin_key') || '');
+  const [pin, setPin] = useState('');
+  const [changing, setChanging] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const call = async (body: any) => {
+    setBusy(true); setMsg('');
+    const r = await fetch('/api/pin', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Case-Token': token },
+      body: JSON.stringify({ anon_id: anonId, ...body }),
+    });
+    setBusy(false);
+    if (!r.ok) { setMsg((await r.json()).error || '?'); return null; }
+    return r.json();
+  };
+  const changePin = async (p: string) => {
+    const d = await call({ pin: p });
+    if (!d) return;
+    setPin(''); setChanging(false); setMsg(t.pinChanged);
+  };
+  const newLink = async () => {
+    if (!confirm(t.newLinkConfirm)) return;
+    const d = await call({ new_link: true, ...(pin.length === 6 ? { pin } : {}) });
+    if (!d) return;
+    localStorage.setItem('rejoin_key', d.rejoin_key);
+    setRejoinKey(d.rejoin_key); setPin(''); setChanging(false); setMsg(`${t.newLinkDone} ${t.pinYour}: ${d.pin}`);
+  };
+  return (
+    <div className="keypanel">
+      <h3>{t.accessTitle}</h3>
+      <p className="hint">{t.accessHint}</p>
+      {rejoinKey
+        ? <KeepCard t={t} anonId={anonId} rejoinKey={rejoinKey} compact />
+        : <p className="hint">{t.rejoinHint}</p>}
+      {!changing ? (
+        <div className="btnrow">
+          <button onClick={() => setChanging(true)}>{t.changePin}</button>
+          <button onClick={newLink} disabled={busy}>{t.newLinkBtn}</button>
+          <button onClick={onSwitch}>{t.rejoinTitle}</button>
+        </div>
+      ) : (
+        <>
+          <label>{t.pinNew}</label>
+          <PinPad value={pin} onChange={setPin} onDone={changePin} />
+          <p className="hint">{t.pinSame}</p>
+          <div className="btnrow">
+            <button className="primary" disabled={busy || pin.length !== 6} onClick={() => changePin(pin)}>{t.pinKeep}</button>
+            <button onClick={() => { setChanging(false); setPin(''); }}>← {t.back}</button>
+          </div>
+        </>
+      )}
+      {msg && <p className={msg === t.pinChanged || msg.startsWith(t.newLinkDone) ? 'ok' : 'err'}>{msg}</p>}
     </div>
   );
 }
@@ -644,8 +805,10 @@ function ClaimInvite({ t, lang, inviteKey, onRejoin, onDone }: { t: Record<strin
 function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string, string>; lang: Lang; presetId?: string; rejoinKey?: string; inviteKey?: string }) {
   const [anonId, setAnonId] = useState(presetId || localStorage.getItem('anon_id') || '');
   const [token, setToken] = useState(rejoinKey || inviteKey ? '' : localStorage.getItem('token') || '');
-  const [mode, setMode] = useState<'welcome' | 'register' | 'rejoin' | 'invite' | 'case'>(
-    inviteKey ? 'invite' : rejoinKey ? 'rejoin' : localStorage.getItem('token') ? 'case' : 'welcome');
+  // No welcome screen: new people land straight on "pick a PIN", returning
+  // people are one tap away. Registration is a single step.
+  const [mode, setMode] = useState<'new' | 'rejoin' | 'invite' | 'case'>(
+    inviteKey ? 'invite' : rejoinKey ? 'rejoin' : localStorage.getItem('token') ? 'case' : 'new');
   const [status, setStatus] = useState('reception');
   const [centerId, setCenterId] = useState('');
   const [note, setNote] = useState('');
@@ -659,6 +822,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
   const [apptTitle, setApptTitle] = useState('');
   const [apptDue, setApptDue] = useState('');
   const [codes, setCodes] = useState<any[]>([]);
+  const [showKey, setShowKey] = useState(false);
   const [accesses, setAccesses] = useState<any[]>([]);
   useEffect(() => { fetch('/api/centers').then(r => r.json()).then(setCenters); }, []);
   useEffect(() => { if (anonId && token) { localStorage.setItem('anon_id', anonId); localStorage.setItem('token', token); } }, [anonId, token]);
@@ -798,16 +962,8 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
   const now = Date.now();
   const openSession = (s: Session) => { setAnonId(s.anon_id); setToken(s.token); setMode('case'); history.replaceState(null, '', '/'); };
 
-  if (mode === 'welcome') {
-    return (
-      <div className="card center-card welcome">
-        <button className="primary wide" onClick={() => setMode('register')}>{t.newHere} — {t.registerBtn}</button>
-        <button className="wide" onClick={() => setMode('rejoin')}>{t.haveCase} — {t.rejoinTitle}</button>
-      </div>
-    );
-  }
-  if (mode === 'register') return <Register t={t} lang={lang} onBack={() => setMode('welcome')} onDone={openSession} />;
-  if (mode === 'rejoin') return <Rejoin t={t} presetKey={rejoinKey} onBack={() => setMode(token ? 'case' : 'welcome')} onDone={openSession} />;
+  if (mode === 'new') return <NewCase t={t} lang={lang} onHave={() => setMode('rejoin')} onDone={openSession} />;
+  if (mode === 'rejoin') return <Rejoin t={t} presetKey={rejoinKey} onBack={() => setMode(token ? 'case' : 'new')} onNew={() => setMode('new')} onDone={openSession} />;
   if (mode === 'invite') return <ClaimInvite t={t} lang={lang} inviteKey={inviteKey!} onRejoin={() => setMode('rejoin')} onDone={openSession} />;
 
   return (
@@ -815,8 +971,10 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
       <div className="card">
         <div className="case-head">
           <div><label>{t.anonId}</label><div className="mono big-id">{anonId}</div></div>
-          <button onClick={() => setMode('rejoin')}>{t.rejoinTitle}</button>
+          <button onClick={() => setShowKey(k => !k)}>{showKey ? t.hide : t.showKey}</button>
         </div>
+        <p className="hint">{t.onePlace}</p>
+        {showKey && <MyKey t={t} anonId={anonId} token={token} onSwitch={() => setMode('rejoin')} />}
         <label>{t.statusL}</label>
         <select value={status} onChange={e => setStatus(e.target.value)}>
           {STATUSES.map(s => <option key={s} value={s}>{t['st_' + s]}</option>)}

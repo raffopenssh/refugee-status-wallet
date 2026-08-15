@@ -242,16 +242,24 @@ app.post('/api/rejoin', (req, res) => {
   res.json({ anon_id: row.anon_id, token });
 });
 
-// --- Owner changes PIN or gets a fresh rejoin link (e.g. after printing a new sheet) ---
+// --- Owner changes PIN, optionally also getting a fresh rejoin link ---
+// Default keeps the existing link/QR valid: people keep a screenshot or a
+// printed sticker, and changing a PIN must not silently invalidate it.
+// Pass { new_link: true } to rotate the link too (lost/stolen screenshot).
 app.post('/api/pin', (req, res) => {
   const anon_id = auth(req);
   if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
   const pin = /^\d{6}$/.test(String(req.body?.pin || '')) ? String(req.body.pin) : newPin();
-  const rejoin_key = crypto.randomBytes(12).toString('base64url');
-  db.prepare('UPDATE cases SET pin_hash=?, rejoin_hash=? WHERE anon_id=?')
-    .run(hashPin(pin), sha256(rejoin_key), anon_id);
-  appendEvent({ anon_id, kind: 'pin_changed', note: 'PIN and rejoin link renewed' });
-  res.json({ pin, rejoin_key });
+  if (req.body?.new_link === true) {
+    const rejoin_key = crypto.randomBytes(12).toString('base64url');
+    db.prepare('UPDATE cases SET pin_hash=?, rejoin_hash=? WHERE anon_id=?')
+      .run(hashPin(pin), sha256(rejoin_key), anon_id);
+    appendEvent({ anon_id, kind: 'pin_changed', note: 'PIN and rejoin link renewed' });
+    return res.json({ pin, rejoin_key });
+  }
+  db.prepare('UPDATE cases SET pin_hash=? WHERE anon_id=?').run(hashPin(pin), anon_id);
+  appendEvent({ anon_id, kind: 'pin_changed', note: 'PIN changed (link unchanged)' });
+  res.json({ pin });
 });
 
 // --- Check-in: timestamp + GPS + optional center + status + note ---

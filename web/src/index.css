@@ -158,3 +158,38 @@ button.wide.primary { width: 100%; border: 0; background: var(--accent); color: 
 .proof-box { text-align: center; margin-top: 12px; }
 .proof-box svg { background: #fff; padding: 8px; border-radius: 8px; }
 .proof-box .tl-sub { margin-top: 8px; }
+
+/* --- one-stop onboarding: keep-your-key card, start hint, key panel --- */
+.starthint {
+  display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  background: #eef6ff; border: 1px solid #93c5fd; border-radius: 10px;
+  padding: 14px 16px; margin-bottom: 14px;
+}
+.starthint .sh-body { flex: 1 1 260px; }
+.starthint .sh-body p { margin: 4px 0 0; font-size: 13px; color: #334155; line-height: 1.45; }
+.starthint .sh-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.starthint button { padding: 10px 16px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; font-size: 14px; }
+.starthint button.primary { border: 0; background: var(--accent); color: #fff; }
+.starthint button.ghost { border: 0; background: transparent; color: #475569; }
+
+.keep { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 12px; padding: 14px; margin: 10px 0; }
+.keep-head { font-size: 15px; margin-bottom: 6px; }
+.keep-steps { text-align: start; margin: 8px 0 12px; padding-inline-start: 22px; font-size: 13px; color: #444; line-height: 1.5; }
+.keep-steps li { margin: 4px 0; }
+.keep-actions { justify-content: center; flex-wrap: wrap; }
+.keep .linkrow { justify-content: center; }
+
+.alt-path { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+.alt-path button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+
+.lost { margin-top: 16px; text-align: start; font-size: 13px; }
+.lost summary { cursor: pointer; color: var(--muted); }
+.lost p { line-height: 1.5; }
+
+.keypanel { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 10px 0 14px; background: #fafafa; text-align: center; }
+.keypanel h3 { margin: 0 0 4px; }
+.keypanel .btnrow { justify-content: center; flex-wrap: wrap; }
+
+@media print {
+  header, nav, footer, .alpha, .starthint, .keep-actions, .keypanel .btnrow { display: none !important; }
+}

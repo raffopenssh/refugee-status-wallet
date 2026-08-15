@@ -170,13 +170,22 @@ test('rejoin: link key + 6-digit PIN issues fresh token; wrong PIN locks out', a
   assert.strictEqual(locked.status, 429, 'locked even with the right PIN');
 });
 
-test('pin renewal: old rejoin key stops working, new one works', async () => {
+test('pin change keeps the QR/link valid; new_link rotates it', async () => {
   const reg = await j(await post('/api/register', {}));
   const H = { 'X-Case-Token': reg.token };
-  const renewed = await j(await post('/api/pin', { anon_id: reg.anon_id, pin: '111111' }, H));
+  // default: PIN only. The QR/screenshot people carry must keep working.
+  const changed = await j(await post('/api/pin', { anon_id: reg.anon_id, pin: '111111' }, H));
+  assert.strictEqual(changed.rejoin_key, undefined, 'link not rotated by default');
+  assert.strictEqual((await post('/api/rejoin', { key: reg.rejoin_key, pin: reg.pin })).status, 401, 'old PIN dead');
+  const same = await j(await post('/api/rejoin', { key: reg.rejoin_key, pin: '111111' }));
+  assert.strictEqual(same.anon_id, reg.anon_id, 'same key + new PIN works');
+  // explicit rotation: old key dies, new key works
+  // rejoin issued a fresh session token; the old one is retired by design
+  const H2 = { 'X-Case-Token': same.token };
+  const renewed = await j(await post('/api/pin', { anon_id: reg.anon_id, pin: '222222', new_link: true }, H2));
   assert.match(renewed.pin, /^\d{6}$/);
-  assert.strictEqual((await post('/api/rejoin', { key: reg.rejoin_key, pin: reg.pin })).status, 401, 'old key dead');
-  const rj = await j(await post('/api/rejoin', { key: renewed.rejoin_key, pin: '111111' }));
+  assert.strictEqual((await post('/api/rejoin', { key: reg.rejoin_key, pin: '111111' })).status, 401, 'old key dead');
+  const rj = await j(await post('/api/rejoin', { key: renewed.rejoin_key, pin: '222222' }));
   assert.strictEqual(rj.anon_id, reg.anon_id);
 });
 

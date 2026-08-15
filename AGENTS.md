@@ -25,6 +25,17 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
 - i18n in `web/src/i18n.ts` (en, de, ar, fa, so, ps, fr, uk); RTL handled via `dir`.
 - Centers seeded in `server/db.js` (Austria: reception, detention/PAZ,
   federal care incl. container-only facilities). Add countries there.
+- **One-stop My case**: no welcome/two-step. New visitors land on "pick a
+  6-digit PIN" and the case exists (`POST /api/register` with the chosen PIN);
+  the result is a single `KeepCard` (QR + link + PIN) with real save actions
+  (share-sheet/PNG download, copy, print) and a nudge before continuing.
+  Returning users go through `Rejoin` (QR/photo/link + PIN). Inside the case,
+  "my key" (`MyKey`) shows the same card and can **change the PIN without
+  invalidating the QR** (`POST /api/pin` keeps `rejoin_hash`); rotating the
+  QR/link requires `{ new_link: true }` plus a confirm.
+- A dismissible `StartHint` on the public tab points first-time visitors at
+  "My case" (hidden for 7 days after "Not now"; suppresses the duplicate
+  add-case card while visible).
 - **Pre-printed invites**: staff (Help tab) generate batches of one-time
   first-login QR stickers (`POST /api/invites`, plain keys shown once, stored
   as hashes only, no anon_id link). Refugee scans `/?invite=KEY`, picks a PIN

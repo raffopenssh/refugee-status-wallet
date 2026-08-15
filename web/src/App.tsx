@@ -59,13 +59,42 @@ function Timeline({ events, t }: { events: any[]; t: Record<string, string> }) {
   );
 }
 
+// Automatic language detection, in priority order:
+//   1. ?lang= URL parameter (shareable links)
+//   2. an explicit choice the user made earlier (localStorage)
+//   3. navigator.languages, matched by BCP-47 language subtag so that
+//      de-AT, ar-SY, fa-AF, uk-UA etc. resolve correctly; close variants
+//      are aliased (Dari prs -> fa).
+const LANG_ALIAS: Record<string, Lang> = { prs: 'fa', pes: 'fa' };
+function detectLang(): Lang {
+  const url = new URLSearchParams(location.search).get('lang');
+  if (url && url in LANGS) return url as Lang;
+  const saved = localStorage.getItem('lang');
+  if (saved && saved in LANGS) return saved as Lang;
+  for (const tag of navigator.languages || [navigator.language]) {
+    let base = tag.toLowerCase();
+    try { base = new Intl.Locale(tag).language || base; } catch { base = base.split('-')[0]; }
+    const l = LANG_ALIAS[base] || base;
+    if (l in LANGS) return l as Lang;
+  }
+  return 'en';
+}
+
 export default function App() {
-  const [lang, setLang] = useState<Lang>((localStorage.getItem('lang') as Lang) || 'en');
+  const [lang, setLangState] = useState<Lang>(detectLang);
+  // persist only explicit choices, so auto-detection stays live for everyone else
+  const setLang = (l: Lang) => { localStorage.setItem('lang', l); setLangState(l); };
   const t = T[lang];
   const params = useMemo(() => new URLSearchParams(location.search), []);
   const shareView = !!(params.get('id') && params.get('share'));
   const [tab, setTab] = useState<Tab>(shareView ? 'mycase' : params.get('id') ? 'mycase' : 'public');
-  useEffect(() => { localStorage.setItem('lang', lang); }, [lang]);
+  // follow live browser language changes while the user hasn't chosen explicitly
+  useEffect(() => {
+    const onChange = () => { if (!localStorage.getItem('lang')) setLangState(detectLang()); };
+    window.addEventListener('languagechange', onChange);
+    return () => window.removeEventListener('languagechange', onChange);
+  }, []);
+  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
 
   return (
     <div className="wrap" dir={RTL.includes(lang) ? 'rtl' : 'ltr'}>
@@ -99,23 +128,53 @@ export default function App() {
   );
 }
 
-// 5-sentence mission, gently crossfading through all languages
+// 5-sentence mission, gently crossfading through all languages.
+// Starts on the chosen language and dwells there longer; back/forward
+// buttons and a hold toggle (plus hover) let the reader keep up.
 function Why({ lang }: { lang: Lang }) {
   const langs = Object.keys(WHY) as Lang[];
-  const [i, setI] = useState(langs.indexOf(lang));
+  const [i, setI] = useState(Math.max(0, langs.indexOf(lang)));
   const [visible, setVisible] = useState(true);
+  const [held, setHeld] = useState(false);
+  const [hover, setHover] = useState(false);
+
+  // jump (back) to the chosen language whenever the user picks one
   useEffect(() => {
-    const iv = setInterval(() => {
-      setVisible(false);
-      setTimeout(() => { setI(x => (x + 1) % langs.length); setVisible(true); }, 900);
-    }, 14000);
-    return () => clearInterval(iv);
-  }, []);
+    const idx = langs.indexOf(lang);
+    if (idx >= 0) { setI(idx); setVisible(true); }
+  }, [lang]);
+
+  const goTo = (idx: number) => {
+    setVisible(false);
+    setTimeout(() => { setI(((idx % langs.length) + langs.length) % langs.length); setVisible(true); }, 900);
+  };
+
+  useEffect(() => {
+    if (held || hover) return;
+    // dwell longer on the user's chosen language so it can be read calmly
+    const dwell = langs[i] === lang ? 30000 : 9000;
+    const tm = setTimeout(() => goTo(i + 1), dwell);
+    return () => clearTimeout(tm);
+  }, [i, held, hover, lang]);
+
   const l = langs[i];
   return (
-    <div className={`why ${visible ? 'show' : ''}`} dir={RTL.includes(l) ? 'rtl' : 'ltr'} lang={l}>
+    <div
+      className={`why ${visible ? 'show' : ''}`}
+      dir={RTL.includes(l) ? 'rtl' : 'ltr'}
+      lang={l}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+    >
       <p>{WHY[l]}</p>
-      <span className="why-lang">{LANGS[l]}</span>
+      <div className="why-bar" dir="ltr">
+        <span className="why-lang">{LANGS[l]}{held || hover ? ' — paused' : ''}</span>
+        <span className="why-controls">
+          <button type="button" aria-label="previous language" onClick={() => goTo(i - 1)}>&lsaquo;</button>
+          <button type="button" aria-pressed={held} onClick={() => setHeld(h => !h)}>{held ? 'resume' : 'hold'}</button>
+          <button type="button" aria-label="next language" onClick={() => goTo(i + 1)}>&rsaquo;</button>
+        </span>
+      </div>
     </div>
   );
 }

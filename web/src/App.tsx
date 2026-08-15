@@ -348,6 +348,7 @@ function ListIcon() { return <svg width="20" height="20" {...svgProps}><path d="
 function ShieldIcon() { return <svg width="20" height="20" {...svgProps}><path d="M12 3l7 3v6c0 4.4-3 7.8-7 9-4-1.2-7-4.6-7-9V6z" /><path d="M9 12.2l2.2 2.2L15.4 10" /></svg>; }
 function ChevIcon() { return <svg width="18" height="18" {...svgProps}><path d="M9 5l7 7-7 7" /></svg>; }
 function KeyIcon() { return <svg width="20" height="20" {...svgProps}><circle cx="8" cy="15" r="4.2" /><path d="M11 12l8.5-8.5M16.5 6.5l2 2M14.5 8.5l2 2" /></svg>; }
+function CameraIcon() { return <svg width="18" height="18" {...svgProps}><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.2-2h6l1.2 2h1.8A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z" /><circle cx="12" cy="13" r="3.4" /></svg>; }
 function BackIcon() { return <svg width="16" height="16" {...svgProps}><path d="M15 5l-7 7 7 7" /></svg>; }
 
 // Automatic language detection, in priority order:
@@ -1650,7 +1651,12 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
   };
 
   const [docType, setDocType] = useState('bescheid');
+  const [uploading, setUploading] = useState(false);
   const upload = async (f: File) => {
+    setUploading(true);
+    try { await sendDoc(f); } finally { setUploading(false); }
+  };
+  const sendDoc = async (f: File) => {
     const buf = await f.arrayBuffer();
     const b64 = btoa(new Uint8Array(buf).reduce((s, b) => s + String.fromCharCode(b), ''));
     const r = await fetch('/api/document', { method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId, name: f.name, mime: f.type, data: b64, doc_type: docType }) });
@@ -1901,7 +1907,15 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
         {['bescheid', 'ladung', 'verfahrensanordnung', 'zustellung', 'karte', 'sonstiges'].map(d =>
           <option key={d} value={d}>{t['dt_' + d]}</option>)}
       </select>
-      <input type="file" accept="image/*,.pdf" onChange={e => e.target.files?.[0] && upload(e.target.files[0])} />
+      {/* A bare <input type=file> renders as a tiny grey "Choose File" that
+          people do not recognise as tappable. This is a full-width labelled
+          button; the input itself is the label's hidden child, so the native
+          camera/file sheet still opens with one tap. */}
+      <label className={`filebtn ${uploading ? 'busy' : ''}`}>
+        <span><CameraIcon /> {uploading ? t.docUploading : t.docPick}</span>
+        <input type="file" accept="image/*,.pdf" disabled={uploading}
+          onChange={e => e.target.files?.[0] && upload(e.target.files[0])} />
+      </label>
       {docMsg && <p className="ok">{docMsg}</p>}
       {msg && <p className="err">{msg}</p>}
       <h3>{t.myDocs}</h3>

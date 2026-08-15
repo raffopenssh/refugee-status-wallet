@@ -253,11 +253,32 @@ curl -s localhost:8787/api/audit/<ANON_ID>   # chain_intact must be true
   with `X-Case-Token` and saved as blobs — never `window.open(...?token=)`.
 - **Check-in feedback**: the button is always "Check in" (`t.checkin`), shows a
   spinner while sending, and produces a `Receipt` — drawn tick, what was
-  recorded, when, and "nothing else to do". The offline branch gets the same
-  receipt in the warn colour. `appendEvent` returns `seq`; the history card is
-  loaded on open (no "Load" button), newest-first, and marks that row `justNow`.
+  recorded, when. The offline branch gets the same receipt in the warn colour.
+  A successful check-in **returns to `view: 'home'` and scrolls to the top**:
+  the old form left people staring at an unchanged screen (nothing visibly
+  happened on Android) and they tapped again. `appendEvent` returns `seq`;
+  the history is loaded on open (no "Load" button) and marks that row `justNow`.
   Event kinds and server-written notes are translated for display
   (`eventLabel`/`eventNote`) — the stored chain text is never rewritten.
+- **My case is a hub, one screen at a time** (`View` in `App.tsx`):
+  `home | checkin | docs | share | appts | family | history | proof | key`.
+  Home is the standing answer to "am I done?": `LastCheckin` (today/yesterday/
+  N days + status + centre, warn styling past 7 days) or the fresh `Receipt`,
+  the check-in button (not `primary` right after a check-in — that is the
+  double-tap being cured), the last three history entries with "show
+  everything", then `HubTile` rows for everything else with live counts. Every
+  sub-screen carries the same `back` button in the same place. Do not add a
+  feature to the case that is not reachable from the hub.
+- **Timeline**: spine + coloured marker (`EventIcon` per kind) + card, one
+  component for both layouts. Vertical on phones; `rail` (≥ 900px, the history
+  screen) lays the same cards along a horizontal spine, **oldest left, today
+  right**, opens scrolled to today and is moved by two labelled buttons
+  (`railOlder`/`railNewer`, disabled at the ends). Swiping works but is never
+  the only way in: our users are frequently on a phone for the first time.
+- **Two text lengths**: phones get the label, desktop gets the sentence.
+  `tx(key)` in `MyCase` returns `t[key + 'Long']` from 640px (`useMedia`) and
+  falls back to `t[key]`. Add a `…Long` key only where the extra words earn
+  their space; never make the short one long.
 - **GPS toggle**: `Toggle` component, on by default, opt-out persisted in
   `localStorage.gps_off`. It says what is on and what off costs. Do not turn it
   back into a checkbox.

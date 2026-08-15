@@ -151,3 +151,10 @@ button.wide.primary { width: 100%; border: 0; background: var(--accent); color: 
 @media (max-width: 480px) {
   .save-grid { flex-direction: column; }
 }
+
+/* offline / PWA */
+.offline-banner { background: #7a3b00; color: #fff; padding: 8px 14px; border-radius: 8px; margin: 10px 0; font-size: 14px; }
+.offline-banner.ok-banner { background: #1c6b33; }
+.proof-box { text-align: center; margin-top: 12px; }
+.proof-box svg { background: #fff; padding: 8px; border-radius: 8px; }
+.proof-box .tl-sub { margin-top: 8px; }

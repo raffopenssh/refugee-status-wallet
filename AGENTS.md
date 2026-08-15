@@ -31,6 +31,20 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   (`POST /api/invite/claim`); the printed QR then doubles as the rejoin QR.
   Batch status (`GET /api/invites/:batchId`) shows per-sticker used/unused with
   claim time truncated to the day, so stickers stay unlinkable to cases.
+- **Staff keys**: `POST /api/invites` requires `X-Staff-Key`. Keys stored as
+  sha256 in `staff_keys`; bootstrap key written once to `staff-bootstrap.key`
+  next to the DB; mint/list/revoke via `/api/staff/keys` (delegation).
+- **Docs encrypted at rest**: AES-256-GCM with per-case HKDF subkey from the
+  master key in `server/keys.json` (gitignored, mode 600, `RS_KEYS` override;
+  back up with the DB). Format `RSE1|iv|tag|ct`; legacy plaintext blobs are
+  encrypted in place at startup (chain unaffected — hash covers doc_name only).
+- **Offline proof**: `GET /api/proof/:anonId` (owner token) returns an
+  Ed25519-signed `rsp1.<b64u payload>.<b64u sig>` snapshot (id, status, center,
+  chain head/len — no GPS/notes). Verified in-browser via WebCrypto with cached
+  `/api/proof-key`, or server fallback `POST /api/proof/verify`.
+- **PWA/offline**: `web/public/sw.js` (never caches authenticated responses),
+  `web/src/offline.ts` localStorage outbox replays queued check-ins/alerts on
+  reconnect, tagging notes with the original offline timestamp.
 
 ## Build / run / test
 

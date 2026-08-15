@@ -1,6 +1,12 @@
 import express from 'express';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import db, { sha256, appendEvent } from './db.js';
+import { encryptDoc, decryptDoc, signProof, SIGN_PUB_RAW } from './keys.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app = express();
 app.set('trust proxy', 'loopback'); // vite dev proxy forwards X-Forwarded-For
@@ -25,6 +31,75 @@ function auth(req) {
     .get(anon_id, sha256(String(token)));
   return row ? row.anon_id : null;
 }
+
+// --- Staff auth: bearer keys for govt/NGO endpoints (invite batches) ---
+// Keys are random, shown once, stored only as sha256. On first start a
+// bootstrap key is generated and written to server/staff-bootstrap.key
+// (mode 600) so the operator can hand it to the first organisation.
+function ensureBootstrapStaffKey() {
+  const n = db.prepare('SELECT COUNT(*) c FROM staff_keys').get().c;
+  if (n) return;
+  const key = 'STAFF-' + crypto.randomBytes(18).toString('base64url');
+  db.prepare('INSERT INTO staff_keys (key_hash, label, created_at) VALUES (?,?,?)')
+    .run(sha256(key), 'bootstrap', new Date().toISOString());
+  // write next to the DB file (not __dirname) so test runs with RS_DB in a
+  // tmpdir never clobber the production bootstrap key
+  const f = path.join(path.dirname(process.env.RS_DB || path.join(__dirname, 'x')), 'staff-bootstrap.key');
+  fs.writeFileSync(f, key + '\n', { mode: 0o600 });
+  console.log(`staff bootstrap key written to ${f}`);
+}
+ensureBootstrapStaffKey();
+
+// --- One-time migration: encrypt legacy plaintext document blobs ---
+// The hash chain covers doc_name/doc_type but NOT doc_blob, so updating the
+// blob in place does not break tamper evidence. Idempotent: encrypted blobs
+// start with the 'RSE1' magic and are skipped.
+function encryptLegacyBlobs() {
+  const rows = db.prepare("SELECT seq, anon_id, doc_blob FROM events WHERE kind='document' AND doc_blob IS NOT NULL").all();
+  let n = 0;
+  const upd = db.prepare('UPDATE events SET doc_blob=? WHERE seq=?');
+  for (const r of rows) {
+    if (r.doc_blob.length >= 4 && r.doc_blob.subarray(0, 4).toString() === 'RSE1') continue;
+    upd.run(encryptDoc(r.anon_id, r.doc_blob), r.seq);
+    n++;
+  }
+  if (n) console.log(`encrypted ${n} legacy document blob(s)`);
+}
+encryptLegacyBlobs();
+
+function staffAuth(req) {
+  const k = req.headers['x-staff-key'] || req.query?.staff;
+  if (!k) return null;
+  return db.prepare('SELECT id, label FROM staff_keys WHERE key_hash=? AND revoked=0')
+    .get(sha256(String(k))) || null;
+}
+
+// Staff key management: an existing staff key can mint further keys for other
+// organisations (delegation) and revoke keys. Nothing here touches case data.
+app.post('/api/staff/keys', (req, res) => {
+  const s = staffAuth(req);
+  if (!s) return res.status(401).json({ error: 'staff key required' });
+  const label = String(req.body?.label || '').slice(0, 120);
+  if (!label) return res.status(400).json({ error: 'label required' });
+  const key = 'STAFF-' + crypto.randomBytes(18).toString('base64url');
+  db.prepare('INSERT INTO staff_keys (key_hash, label, created_at) VALUES (?,?,?)')
+    .run(sha256(key), label, new Date().toISOString());
+  res.json({ key, label });
+});
+app.get('/api/staff/keys', (req, res) => {
+  const s = staffAuth(req);
+  if (!s) return res.status(401).json({ error: 'staff key required' });
+  res.json(db.prepare('SELECT id, label, created_at, revoked FROM staff_keys ORDER BY id').all());
+});
+app.post('/api/staff/keys/revoke', (req, res) => {
+  const s = staffAuth(req);
+  if (!s) return res.status(401).json({ error: 'staff key required' });
+  const id = Number(req.body?.id);
+  if (id === s.id) return res.status(400).json({ error: 'cannot revoke the key you are using' });
+  const r = db.prepare('UPDATE staff_keys SET revoked=1 WHERE id=?').run(id);
+  if (!r.changes) return res.status(404).json({ error: 'unknown key id' });
+  res.json({ ok: true });
+});
 
 // --- PIN hashing: scrypt with per-case salt (short numeric PINs must never sit in a
 // fast-hash rainbow table; scrypt N=16384 makes offline guessing expensive) ---
@@ -75,6 +150,8 @@ app.post('/api/register', (req, res) => {
 // Server stores only hashes and never links a batch row to an anon_id.
 const batchHits = new Map();
 app.post('/api/invites', (req, res) => {
+  const staff = staffAuth(req);
+  if (!staff) return res.status(401).json({ error: 'staff key required' });
   if (rateLimited(req.ip, 10, 3600_000, batchHits)) return res.status(429).json({ error: 'too many batches, try again later' });
   const count = Math.min(Math.max(Number(req.body?.count) || 20, 1), 200);
   const label = String(req.body?.label || '').slice(0, 120) || null;
@@ -207,7 +284,8 @@ app.post('/api/document', (req, res) => {
   const blob = Buffer.from(data, 'base64');
   if (blob.length > 5 * 1024 * 1024) return res.status(413).json({ error: 'max 5MB' });
   const type = DOC_TYPES.includes(doc_type) ? doc_type : classifyDoc(name);
-  const r = appendEvent({ anon_id, kind: 'document', doc_name: name, doc_mime: mime, doc_blob: blob, doc_type: type });
+  // encrypted at rest: AES-256-GCM with a per-case key (HKDF of server master key)
+  const r = appendEvent({ anon_id, kind: 'document', doc_name: name, doc_mime: mime, doc_blob: encryptDoc(anon_id, blob), doc_type: type });
   res.json({ ok: true, doc_type: type, ...r });
 });
 
@@ -319,9 +397,12 @@ app.get('/api/case/:anonId/doc/:seq', (req, res) => {
   const d = db.prepare('SELECT doc_name, doc_mime, doc_blob FROM events WHERE seq=? AND anon_id=? AND kind=\'document\'')
     .get(req.params.seq, anon_id);
   if (!d) return res.status(404).json({ error: 'not found' });
+  let blob;
+  try { blob = decryptDoc(anon_id, d.doc_blob); } // handles legacy plaintext rows too
+  catch { return res.status(500).json({ error: 'document cannot be decrypted (key mismatch)' }); }
   res.setHeader('Content-Type', d.doc_mime || 'application/octet-stream');
   res.setHeader('Content-Disposition', `attachment; filename="${d.doc_name}"`);
-  res.send(d.doc_blob);
+  res.send(blob);
 });
 
 // --- Consent management: list + revoke (owner only) ---
@@ -535,6 +616,44 @@ app.get('/api/appointments/:anonId/calendar.ics', (req, res) => {
   res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="refugeestatus-${anon_id}.ics"`);
   res.send(lines.join('\r\n') + '\r\n');
+});
+
+// --- Offline proof: signed snapshot the refugee can show as a QR code ---
+// Contains: anon_id, current status, last check-in ts/center, chain head hash,
+// issue time. Signed with the server's Ed25519 key; anyone with the public key
+// (GET /api/proof-key, also embedded in the web app) can verify it WITHOUT
+// network access. No GPS, notes or documents are included.
+app.get('/api/proof/:anonId', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const head = db.prepare('SELECT seq, ts, hash FROM events WHERE anon_id=? ORDER BY seq DESC LIMIT 1').get(anon_id);
+  const st = db.prepare(`SELECT e.ts, e.status, ct.name center FROM events e
+    LEFT JOIN centers ct ON ct.id=e.center_id
+    WHERE e.anon_id=? AND e.status IS NOT NULL ORDER BY e.seq DESC LIMIT 1`).get(anon_id);
+  const payload = {
+    v: 1, id: anon_id, iat: new Date().toISOString(),
+    status: st?.status || 'unknown', status_ts: st?.ts || null, center: st?.center || null,
+    chain_head: head?.hash || null,
+    chain_len: db.prepare('SELECT COUNT(*) c FROM events WHERE anon_id=?').get(anon_id).c,
+  };
+  res.json({ proof: signProof(payload), payload, public_key: SIGN_PUB_RAW });
+});
+
+// Public key for third parties (border staff, NGOs) — static, cacheable.
+app.get('/api/proof-key', (_req, res) => {
+  res.json({ alg: 'Ed25519', format: 'raw base64url (JWK x)', public_key: SIGN_PUB_RAW });
+});
+
+// Online verification fallback: POST a proof string, server checks the signature.
+app.post('/api/proof/verify', (req, res) => {
+  const p = String(req.body?.proof || '');
+  const m = p.match(/^rsp1\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/);
+  if (!m) return res.status(400).json({ valid: false, error: 'malformed proof' });
+  const pub = crypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: SIGN_PUB_RAW }, format: 'jwk' });
+  const valid = crypto.verify(null, Buffer.from(`rsp1.${m[1]}`), pub, Buffer.from(m[2], 'base64url'));
+  let payload = null;
+  try { payload = JSON.parse(Buffer.from(m[1], 'base64url').toString()); } catch { /* opaque */ }
+  res.json({ valid, payload: valid ? payload : null });
 });
 
 // --- Audit: anyone can verify the hash chain of a case (no private data) ---

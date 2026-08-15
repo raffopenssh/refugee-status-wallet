@@ -78,6 +78,15 @@ db.exec(`CREATE TABLE IF NOT EXISTS invites (
 // sticker number within the batch (printed on the sticker) so staff can see
 // which physical stickers were used without the server knowing the keys
 try { db.exec('ALTER TABLE invites ADD COLUMN idx INTEGER'); } catch { /* exists */ }
+// Staff keys: bearer credentials for govt/NGO staff endpoints (invite batches).
+// Only hashes are stored; a bootstrap key is generated on first start (see index.js).
+db.exec(`CREATE TABLE IF NOT EXISTS staff_keys (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  key_hash TEXT NOT NULL UNIQUE,
+  label TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  revoked INTEGER DEFAULT 0
+)`);
 db.exec(`CREATE TABLE IF NOT EXISTS appointments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   anon_id TEXT NOT NULL REFERENCES cases(anon_id),

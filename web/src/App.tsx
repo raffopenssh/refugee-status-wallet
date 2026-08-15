@@ -3,6 +3,8 @@ import Legal from './Legal';
 import { QRCodeSVG } from 'qrcode.react';
 import { LANGS, RTL, T, WHY, type Lang } from './i18n';
 import { decodeQrFile, scanCamera, parseRejoin } from './qr';
+import { enqueue, flushQueue, getQueue } from './offline';
+import { verifyProof, type ProofPayload } from './proof';
 import './index.css';
 
 type Tab = 'public' | 'mycase' | 'centers' | 'stats' | 'help' | 'impressum' | 'datenschutz';
@@ -99,9 +101,23 @@ export default function App() {
   }, []);
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
 
+  // offline banner + automatic replay of queued check-ins when back online
+  const [online, setOnline] = useState(navigator.onLine);
+  const [flushed, setFlushed] = useState(0);
+  useEffect(() => {
+    const up = async () => { setOnline(true); const n = await flushQueue(); if (n) { setFlushed(n); setTimeout(() => setFlushed(0), 5000); } };
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    if (navigator.onLine && getQueue().length) up();
+    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); };
+  }, []);
+
   return (
     <div className="wrap" dir={RTL.includes(lang) ? 'rtl' : 'ltr'}>
       <div className="alpha">ALPHA — early test version. Do not rely on this alone in legal matters. / Frühe Testversion — keine alleinige Grundlage für rechtliche Schritte.</div>
+      {!online && <div className="offline-banner">{t.offline}{getQueue().length ? ` (${getQueue().length})` : ''}</div>}
+      {flushed > 0 && <div className="offline-banner ok-banner">{flushed} {t.queuedSent}</div>}
       <header>
         <h1><span>[rs]</span> {t.title}</h1>
         <select style={{ width: 'auto' }} value={lang} onChange={e => setLang(e.target.value as Lang)}>
@@ -119,7 +135,7 @@ export default function App() {
         ? <Caseworker t={t} anonId={params.get('id')!} share={params.get('share')!} />
         : <MyCase t={t} lang={lang} presetId={params.get('id') || undefined} rejoinKey={rejoinKey} inviteKey={inviteKey} />)}
       {tab === 'centers' && <Centers t={t} />}
-      {tab === 'help' && <><Help /><BatchTool t={t} /></>}
+      {tab === 'help' && <><Help /><ProofChecker t={t} /><BatchTool t={t} /></>}
       {tab === 'impressum' && <Legal page="impressum" />}
       {tab === 'datenschutz' && <Legal page="datenschutz" />}
       <footer>
@@ -659,14 +675,29 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
 
   const checkin = async () => {
     const { lat, lon } = await gps();
-    const r = await fetch('/api/checkin', { method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId, status, center_id: centerId ? Number(centerId) : null, lat, lon, note: note || null }) });
-    setMsg(r.ok ? t.sent : (await r.json()).error);
+    const body = { anon_id: anonId, status, center_id: centerId ? Number(centerId) : null, lat, lon, note: note || null };
+    try {
+      const r = await fetch('/api/checkin', { method: 'POST', headers: hdrs, body: JSON.stringify(body) });
+      if (r.status === 503 && (await r.clone().json().catch(() => ({}))).error === 'offline') throw new Error('offline');
+      setMsg(r.ok ? t.sent : (await r.json()).error);
+    } catch {
+      // offline: queue locally, replayed automatically when back online
+      enqueue({ path: '/api/checkin', body, token });
+      setMsg(t.queued);
+    }
   };
 
   const alert_ = async () => {
     const { lat, lon } = await gps();
-    const r = await fetch('/api/alert', { method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId, lat, lon }) });
-    setMsg(r.ok ? t.alertSent : (await r.json()).error);
+    const body = { anon_id: anonId, lat, lon };
+    try {
+      const r = await fetch('/api/alert', { method: 'POST', headers: hdrs, body: JSON.stringify(body) });
+      if (r.status === 503 && (await r.clone().json().catch(() => ({}))).error === 'offline') throw new Error('offline');
+      setMsg(r.ok ? t.alertSent : (await r.json()).error);
+    } catch {
+      enqueue({ path: '/api/alert', body, token });
+      setMsg(t.queued);
+    }
   };
 
   const resolveAlert = async () => {
@@ -865,6 +896,8 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
         )}
       </div>
 
+      <OfflineProof t={t} anonId={anonId} token={token} ready={ready} />
+
       <div className="card">
         <div className="btnrow">
           <button onClick={loadHist} disabled={!anonId}>{t.history} — {t.load}</button>
@@ -874,6 +907,110 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
         {hist.length > 0 && <Timeline events={hist} t={t} />}
       </div>
     </>
+  );
+}
+
+// Offline proof card: fetch a signed status snapshot, show it as a QR code,
+// keep the last one in localStorage so it can be displayed with no network.
+function OfflineProof({ t, anonId, token, ready }: { t: Record<string, string>; anonId: string; token: string; ready: boolean }) {
+  const store = `proof_${anonId}`;
+  const [proof, setProof] = useState<{ proof: string; payload: ProofPayload } | null>(() => {
+    try { return JSON.parse(localStorage.getItem(store) || 'null'); } catch { return null; }
+  });
+  const [err, setErr] = useState('');
+  const issue = async () => {
+    setErr('');
+    try {
+      const r = await fetch(`/api/proof/${anonId}`, { headers: { 'X-Case-Token': token } });
+      if (!r.ok) return setErr((await r.json()).error);
+      const d = await r.json();
+      const p = { proof: d.proof, payload: d.payload };
+      localStorage.setItem(store, JSON.stringify(p));
+      if (d.public_key) localStorage.setItem('proof_pubkey', d.public_key);
+      setProof(p);
+    } catch { setErr(t.offline); }
+  };
+  return (
+    <div className="card">
+      <h3>{t.proofTitle}</h3>
+      <p className="hint">{t.proofHint}</p>
+      <div className="btnrow">
+        <button className="primary" onClick={issue} disabled={!ready}>{t.proofBtn}</button>
+      </div>
+      {err && <p className="err">{err}</p>}
+      {proof ? (
+        <div className="proof-box">
+          <QRCodeSVG value={proof.proof} size={220} marginSize={2} level="M" />
+          <div className="tl-sub">
+            <b className="mono">{proof.payload.id}</b> · {t['st_' + proof.payload.status] || proof.payload.status}
+            {proof.payload.center ? ` · ${proof.payload.center}` : ''}
+          </div>
+          <div className="hint">{t.proofIssued}: {fmtT(proof.payload.iat)} · chain #{proof.payload.chain_len} · <span className="mono">{(proof.payload.chain_head || '').slice(0, 12)}…</span></div>
+        </div>
+      ) : <p className="hint">{t.proofNone}</p>}
+    </div>
+  );
+}
+
+// Proof verifier for staff/NGOs: scan (camera), upload screenshot, or paste.
+// Verifies the Ed25519 signature locally where supported — works offline.
+function ProofChecker({ t }: { t: Record<string, string> }) {
+  const [text, setText] = useState('');
+  const [result, setResult] = useState<null | { valid: boolean; payload: ProofPayload | null; offline: boolean }>(null);
+  const [scanning, setScanning] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const stopRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopRef.current?.(), []);
+  const check = async (s: string) => { setText(s); setResult(await verifyProof(s)); };
+  const startCam = () => {
+    setScanning(true);
+    setTimeout(async () => {
+      try {
+        if (!videoRef.current) return;
+        stopRef.current = await scanCamera(videoRef.current, s => { setScanning(false); check(s); });
+      } catch { setScanning(false); }
+    }, 50);
+  };
+  return (
+    <div className="card">
+      <h3>{t.proofCheckTitle}</h3>
+      <p className="hint">{t.proofCheckHint}</p>
+      {scanning ? (
+        <div className="cam-wrap">
+          <video ref={videoRef} className="cam" muted />
+          <button onClick={() => { stopRef.current?.(); stopRef.current = null; setScanning(false); }}>✕</button>
+        </div>
+      ) : (
+        <div className="btnrow">
+          <button onClick={startCam}>{t.rejoinScan}</button>
+          <label className="filebtn">
+            {t.rejoinUpload}
+            <input type="file" accept="image/*" hidden onChange={async e => {
+              const f = e.target.files?.[0];
+              if (f) { const s = await decodeQrFile(f); if (s) check(s); else setResult({ valid: false, payload: null, offline: false }); }
+            }} />
+          </label>
+        </div>
+      )}
+      <label>{t.proofPaste}</label>
+      <div className="linkrow">
+        <input className="mono" value={text} onChange={e => setText(e.target.value)} placeholder="rsp1.…" />
+        <button disabled={!text.trim()} onClick={() => check(text)}>OK</button>
+      </div>
+      {result && (
+        <div className={result.valid ? 'ok' : 'err'} style={{ marginTop: 8 }}>
+          <b>{result.valid ? t.proofValid : t.proofInvalid}</b>
+          {result.valid && result.offline && <span className="hint"> — {t.proofVerifiedOffline}</span>}
+          {result.valid && result.payload && (
+            <div className="tl-sub" style={{ marginTop: 6 }}>
+              <span className="mono">{result.payload.id}</span> · {t['st_' + result.payload.status] || result.payload.status}
+              {result.payload.center ? ` · ${result.payload.center}` : ''}<br />
+              {t.proofIssued}: {fmtT(result.payload.iat)} · chain #{result.payload.chain_len}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -960,6 +1097,8 @@ function BatchTool({ t }: { t: Record<string, string> }) {
   const [label, setLabel] = useState('');
   const [count, setCount] = useState(20);
   const [busy, setBusy] = useState(false);
+  const [staffKey, setStaffKey] = useState(localStorage.getItem('staff_key') || '');
+  const [createErr, setCreateErr] = useState('');
   const [batch, setBatch] = useState<{ batch_id: string; label: string | null; keys: string[] } | null>(null);
   const [checkId, setCheckId] = useState('');
   const [status, setStatus] = useState<{ batch_id: string; label: string | null; total: number; claimed: number; stickers: { idx: number; used: boolean; used_day: string | null }[] } | null>(null);
@@ -967,13 +1106,17 @@ function BatchTool({ t }: { t: Record<string, string> }) {
   const qrsRef = useRef<HTMLDivElement>(null);
 
   const create = async () => {
+    setCreateErr('');
+    if (!staffKey.trim()) { setCreateErr(t.staffKeyMissing); return; }
+    localStorage.setItem('staff_key', staffKey.trim());
     setBusy(true);
     const r = await fetch('/api/invites', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Staff-Key': staffKey.trim() },
       body: JSON.stringify({ count, label }),
     });
     setBusy(false);
     if (r.ok) setBatch(await r.json());
+    else setCreateErr(r.status === 401 ? t.staffKeyMissing : (await r.json()).error);
   };
 
   const printSheet = () => {
@@ -1009,6 +1152,9 @@ function BatchTool({ t }: { t: Record<string, string> }) {
       <p className="hint">{t.batchHint}</p>
       {!batch ? (
         <>
+          <label>{t.staffKey}</label>
+          <input className="mono" type="password" value={staffKey} onChange={e => setStaffKey(e.target.value)} placeholder="STAFF-…" autoComplete="off" />
+          <p className="hint">{t.staffKeyHint}</p>
           <label>{t.batchLabel}</label>
           <input value={label} onChange={e => setLabel(e.target.value)} maxLength={120} />
           <label>{t.batchCount}</label>
@@ -1017,6 +1163,7 @@ function BatchTool({ t }: { t: Record<string, string> }) {
           <div className="btnrow">
             <button className="primary" disabled={busy} onClick={create}>{t.batchCreate}</button>
           </div>
+          {createErr && <p className="err">{createErr}</p>}
         </>
       ) : (
         <>

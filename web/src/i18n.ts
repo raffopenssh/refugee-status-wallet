@@ -29,6 +29,10 @@ type Keys =
   | 'inviteTitle' | 'inviteHint' | 'inviteClaim' | 'inviteUsed' | 'inviteBad'
   | 'batchTitle' | 'batchHint' | 'batchLabel' | 'batchCount' | 'batchCreate' | 'batchPrint' | 'batchKeep'
   | 'batchStatusTitle' | 'batchStatusHint' | 'batchCheck' | 'stickerNo' | 'usedOn' | 'unused' | 'batchUnknown'
+  | 'offline' | 'queued' | 'queuedSent' | 'installHint'
+  | 'proofTitle' | 'proofHint' | 'proofBtn' | 'proofIssued' | 'proofNone'
+  | 'proofCheckTitle' | 'proofCheckHint' | 'proofPaste' | 'proofValid' | 'proofInvalid' | 'proofVerifiedOffline'
+  | 'staffKey' | 'staffKeyHint' | 'staffKeyMissing'
 
 const en: Record<Keys, string> = {
   title: 'refugeestatus.eu', tagline: 'Anonymous, tamper-evident tracking of refugee whereabouts. Nobody sees your details without your permission.',
@@ -93,6 +97,17 @@ const en: Record<Keys, string> = {
   batchStatusHint: 'Enter your batch ID (printed on the sheet) to see which sticker numbers were activated. Only the day of first use is shown — exact times are withheld so stickers cannot be matched to individual cases.',
   batchCheck: 'Check batch', stickerNo: 'Sticker', usedOn: 'activated on', unused: 'not used yet',
   batchUnknown: 'Unknown batch ID.',
+  offline: 'You are offline. Check-ins will be saved on this phone and sent automatically when you are back online.',
+  queued: 'Saved offline — will be sent when online', queuedSent: 'offline check-in(s) sent',
+  installHint: 'Tip: add this page to your home screen — it also works without internet.',
+  proofTitle: 'Offline proof (show as QR)',
+  proofHint: 'A signed snapshot of your status. Anyone can scan and verify it WITHOUT internet — it proves your ID, current status and record length, nothing more. Renew it after each check-in.',
+  proofBtn: 'Create offline proof', proofIssued: 'Issued', proofNone: 'No proof yet.',
+  proofCheckTitle: 'Verify a proof', proofCheckHint: 'Scan or paste a proof QR from someone\u2019s phone or printout to check it is genuine.',
+  proofPaste: 'Paste proof text (rsp1.\u2026)', proofValid: 'VALID — signed by refugeestatus.eu', proofInvalid: 'INVALID — not genuine or altered',
+  proofVerifiedOffline: 'verified on this device (works offline)',
+  staffKey: 'Staff key', staffKeyHint: 'Batches require a staff key (ask your organisation admin). It is kept only on this device.',
+  staffKeyMissing: 'Staff key required.',
 };
 
 const de: Record<Keys, string> = {
@@ -159,6 +174,17 @@ const de: Record<Keys, string> = {
   batchStatusHint: 'Stapel-ID eingeben (steht auf dem Bogen), um zu sehen, welche Sticker-Nummern aktiviert wurden. Es wird nur der Tag der ersten Nutzung angezeigt — genaue Zeiten werden zurückgehalten, damit Sticker keinen einzelnen Fällen zugeordnet werden können.',
   batchCheck: 'Stapel prüfen', stickerNo: 'Sticker', usedOn: 'aktiviert am', unused: 'noch nicht genutzt',
   batchUnknown: 'Unbekannte Stapel-ID.',
+  offline: 'Du bist offline. Check-ins werden auf diesem Handy gespeichert und automatisch gesendet, sobald du wieder online bist.',
+  queued: 'Offline gespeichert — wird gesendet, sobald online', queuedSent: 'Offline-Check-in(s) gesendet',
+  installHint: 'Tipp: Füge diese Seite deinem Startbildschirm hinzu — sie funktioniert auch ohne Internet.',
+  proofTitle: 'Offline-Nachweis (als QR zeigen)',
+  proofHint: 'Ein signierter Schnappschuss deines Status. Jeder kann ihn OHNE Internet scannen und prüfen — er belegt deine ID, deinen aktuellen Status und die Länge deines Verlaufs, sonst nichts. Nach jedem Check-in erneuern.',
+  proofBtn: 'Offline-Nachweis erstellen', proofIssued: 'Ausgestellt', proofNone: 'Noch kein Nachweis.',
+  proofCheckTitle: 'Nachweis prüfen', proofCheckHint: 'Scanne oder füge einen Nachweis-QR von einem Handy oder Ausdruck ein, um seine Echtheit zu prüfen.',
+  proofPaste: 'Nachweis-Text einfügen (rsp1.…)', proofValid: 'GÜLTIG — signiert von refugeestatus.eu', proofInvalid: 'UNGÜLTIG — nicht echt oder verändert',
+  proofVerifiedOffline: 'auf diesem Gerät geprüft (funktioniert offline)',
+  staffKey: 'Mitarbeiter-Schlüssel', staffKeyHint: 'Stapel erfordern einen Mitarbeiter-Schlüssel (bei der Organisations-Verwaltung erfragen). Er bleibt nur auf diesem Gerät.',
+  staffKeyMissing: 'Mitarbeiter-Schlüssel erforderlich.',
 };
 
 const ar: Record<Keys, string> = {

@@ -16,7 +16,7 @@ let proc;
 before(async () => {
   proc = spawn(process.execPath, ['index.js'], {
     cwd: new URL('.', import.meta.url).pathname,
-    env: { ...process.env, RS_DB: path.join(dir, 'test.db'), PORT: String(PORT), RS_REG_LIMIT: '30' },
+    env: { ...process.env, RS_DB: path.join(dir, 'test.db'), RS_KEYS: path.join(dir, 'keys.json'), PORT: String(PORT), RS_REG_LIMIT: '30' },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise((ok, no) => {
@@ -198,6 +198,56 @@ test('documents are classified (bescheid etc.), chain stays intact', async () =>
   assert.deepStrictEqual(docs.map(d => d.doc_type), ['ladung', 'bescheid', 'sonstiges']);
   const audit = await j(await fetch(`${B}/api/audit/${anon_id}`));
   assert.ok(audit.chain_intact, 'doc_type participates in hash without breaking chain');
+});
+
+test('documents are encrypted at rest and decrypt on download', async () => {
+  const { anon_id, token } = await j(await post('/api/register', {}));
+  const H = { 'X-Case-Token': token };
+  const plain = 'very-private-document-contents';
+  await post('/api/document', { anon_id, name: 'bescheid.pdf', mime: 'text/plain', data: Buffer.from(plain).toString('base64') }, H);
+  const c = await j(await fetch(`${B}/api/case/${anon_id}`, { headers: H }));
+  const seq = c.events.find(e => e.kind === 'document').seq;
+  const dl = await (await fetch(`${B}/api/case/${anon_id}/doc/${seq}`, { headers: H })).text();
+  assert.strictEqual(dl, plain, 'roundtrip');
+  // raw DB row must NOT contain the plaintext (encrypted with RSE1 header)
+  const { default: Database } = await import('better-sqlite3');
+  const raw = new Database(path.join(dir, 'test.db'), { readonly: true })
+    .prepare("SELECT doc_blob FROM events WHERE seq=?").get(seq).doc_blob;
+  assert.strictEqual(raw.subarray(0, 4).toString(), 'RSE1', 'encrypted format marker');
+  assert.ok(!raw.includes(Buffer.from(plain)), 'plaintext absent from DB');
+});
+
+test('invite batches require a staff key', async () => {
+  assert.strictEqual((await post('/api/invites', { count: 2 })).status, 401);
+  const bootstrapKey = (await import('node:fs')).readFileSync(path.join(dir, 'staff-bootstrap.key'), 'utf8').trim();
+  const ok = await post('/api/invites', { count: 2, label: 't' }, { 'X-Staff-Key': bootstrapKey });
+  assert.strictEqual(ok.status, 200);
+  assert.strictEqual((await j(ok)).keys.length, 2);
+  // delegation: mint a second key, use it, revoke it, then it stops working
+  const minted = await j(await post('/api/staff/keys', { label: 'NGO X' }, { 'X-Staff-Key': bootstrapKey }));
+  assert.ok(minted.key.startsWith('STAFF-'));
+  assert.strictEqual((await post('/api/invites', { count: 1 }, { 'X-Staff-Key': minted.key })).status, 200);
+  const keys = await j(await fetch(`${B}/api/staff/keys`, { headers: { 'X-Staff-Key': bootstrapKey } }));
+  const mintedId = keys.find(k => k.label === 'NGO X').id;
+  await post('/api/staff/keys/revoke', { id: mintedId }, { 'X-Staff-Key': bootstrapKey });
+  assert.strictEqual((await post('/api/invites', { count: 1 }, { 'X-Staff-Key': minted.key })).status, 401);
+});
+
+test('offline proof: issued, verifiable, tamper detected', async () => {
+  const { anon_id, token } = await j(await post('/api/register', {}));
+  const H = { 'X-Case-Token': token };
+  await post('/api/checkin', { anon_id, status: 'reception' }, H);
+  const p = await j(await fetch(`${B}/api/proof/${anon_id}`, { headers: H }));
+  assert.strictEqual(p.payload.id, anon_id);
+  assert.strictEqual(p.payload.status, 'reception');
+  assert.ok(p.payload.chain_head, 'includes chain head hash');
+  const v = await j(await post('/api/proof/verify', { proof: p.proof }));
+  assert.strictEqual(v.valid, true);
+  assert.strictEqual(v.payload.id, anon_id);
+  const bad = await j(await post('/api/proof/verify', { proof: p.proof.slice(0, -2) + 'AA' }));
+  assert.strictEqual(bad.valid, false);
+  // proof requires owner token (no public issuance)
+  assert.strictEqual((await fetch(`${B}/api/proof/${anon_id}`)).status, 401);
 });
 
 // must run last: exhausts the per-IP registration limit (RS_REG_LIMIT=30)

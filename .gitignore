@@ -3,3 +3,5 @@ dist/
 *.db
 *.db-shm
 *.db-wal
+server/keys.json
+server/staff-bootstrap.key

@@ -44,12 +44,12 @@ const newPin = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0');
 // Rate-limited per IP: registering is cheap for a person, expensive for a spammer.
 const regHits = new Map(); // ip -> [timestamps]
 const REG_LIMIT = Number(process.env.RS_REG_LIMIT) || 5;
-function rateLimited(ip, max = REG_LIMIT, windowMs = 3600_000) {
+function rateLimited(ip, max = REG_LIMIT, windowMs = 3600_000, store = regHits) {
   const now = Date.now();
-  const hits = (regHits.get(ip) || []).filter(t => now - t < windowMs);
-  if (hits.length >= max) { regHits.set(ip, hits); return true; }
-  hits.push(now); regHits.set(ip, hits);
-  if (regHits.size > 10000) regHits.clear(); // crude memory bound
+  const hits = (store.get(ip) || []).filter(t => now - t < windowMs);
+  if (hits.length >= max) { store.set(ip, hits); return true; }
+  hits.push(now); store.set(ip, hits);
+  if (store.size > 10000) store.clear(); // crude memory bound
   return false;
 }
 app.post('/api/register', (req, res) => {
@@ -65,6 +65,80 @@ app.post('/api/register', (req, res) => {
     .run(anon_id, sha256(token), created_at, req.body?.lang || 'en', hashPin(pin), sha256(rejoin_key));
   appendEvent({ anon_id, kind: 'registered', status: 'unknown', note: null });
   res.json({ anon_id, token, pin, rejoin_key, created_at });
+});
+
+// --- Pre-printed invite batches (govt/NGO): one-time first-login QR codes ---
+// Staff prints stickers before anyone arrives; each sticker holds a link
+// /?invite=KEY. The key is inert until a person claims it (choosing a PIN);
+// claiming creates the case and the SAME printed QR becomes their personal
+// rejoin QR (rejoin_hash = sha256(key)) — one sticker for the whole lifecycle.
+// Server stores only hashes and never links a batch row to an anon_id.
+const batchHits = new Map();
+app.post('/api/invites', (req, res) => {
+  if (rateLimited(req.ip, 10, 3600_000, batchHits)) return res.status(429).json({ error: 'too many batches, try again later' });
+  const count = Math.min(Math.max(Number(req.body?.count) || 20, 1), 200);
+  const label = String(req.body?.label || '').slice(0, 120) || null;
+  const batch_id = randId(2, 4, 'BATCH');
+  const created_at = new Date().toISOString();
+  const ins = db.prepare('INSERT INTO invites (key_hash, batch_id, label, created_at, idx) VALUES (?,?,?,?,?)');
+  const keys = [];
+  const tx = db.transaction(() => {
+    for (let i = 0; i < count; i++) {
+      const key = crypto.randomBytes(12).toString('base64url');
+      ins.run(sha256(key), batch_id, label, created_at, i + 1);
+      keys.push(key);
+    }
+  });
+  tx();
+  res.json({ batch_id, label, created_at, keys });
+});
+
+// Batch status: per-sticker used/unused. The batch_id is a bearer capability the
+// printer kept. Privacy: claim time is truncated to the DAY — exact timestamps
+// would let a printer correlate with public registration times and link a
+// sticker to a case. Day granularity + no anon_id keeps stickers unlinkable.
+app.get('/api/invites/:batchId', (req, res) => {
+  const rows = db.prepare(`SELECT idx, label, created_at, claimed_at FROM invites
+    WHERE batch_id=? ORDER BY idx`).all(req.params.batchId);
+  if (!rows.length) return res.status(404).json({ error: 'unknown batch' });
+  res.json({
+    batch_id: req.params.batchId,
+    label: rows[0].label,
+    created_at: rows[0].created_at,
+    total: rows.length,
+    claimed: rows.filter(r => r.claimed_at).length,
+    stickers: rows.map(r => ({ idx: r.idx, used: !!r.claimed_at, used_day: r.claimed_at ? r.claimed_at.slice(0, 10) : null })),
+  });
+});
+
+// Check an invite key without consuming it (frontend shows claim vs rejoin UI).
+app.get('/api/invite/:key', (req, res) => {
+  const row = db.prepare('SELECT claimed_at FROM invites WHERE key_hash=?').get(sha256(req.params.key));
+  if (!row) return res.status(404).json({ error: 'unknown invite' });
+  res.json({ claimed: !!row.claimed_at });
+});
+
+// Claim: invite key + chosen PIN -> new case. The printed QR stays the rejoin QR.
+app.post('/api/invite/claim', (req, res) => {
+  const { key, pin: rawPin } = req.body || {};
+  if (!key) return res.status(400).json({ error: 'key required' });
+  const kh = sha256(String(key));
+  const inv = db.prepare('SELECT claimed_at FROM invites WHERE key_hash=?').get(kh);
+  if (!inv) return res.status(404).json({ error: 'unknown invite' });
+  if (inv.claimed_at) return res.status(409).json({ error: 'invite already used' });
+  if (rateLimited(req.ip)) return res.status(429).json({ error: 'too many registrations, try again later' });
+  const anon_id = randId();
+  const token = crypto.randomBytes(24).toString('base64url');
+  const pin = /^\d{6}$/.test(String(rawPin || '')) ? String(rawPin) : newPin();
+  const created_at = new Date().toISOString();
+  const tx = db.transaction(() => {
+    db.prepare('UPDATE invites SET claimed_at=? WHERE key_hash=? AND claimed_at IS NULL').run(created_at, kh);
+    db.prepare('INSERT INTO cases (anon_id, token_hash, created_at, lang, pin_hash, rejoin_hash) VALUES (?,?,?,?,?,?)')
+      .run(anon_id, sha256(token), created_at, req.body?.lang || 'en', hashPin(pin), kh);
+  });
+  tx();
+  appendEvent({ anon_id, kind: 'registered', status: 'unknown', note: 'via pre-printed invite' });
+  res.json({ anon_id, token, pin, rejoin_key: key, created_at });
 });
 
 // --- Rejoin: personal link/QR (rejoin key) + 6-digit PIN -> fresh session token.

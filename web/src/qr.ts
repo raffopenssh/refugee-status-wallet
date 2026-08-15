@@ -64,7 +64,7 @@ export function parseRejoin(text: string): { key?: string; legacy?: { anon_id: s
     const j = JSON.parse(t);
     if (j.anon_id && j.token) return { legacy: j };
   } catch { /* not JSON */ }
-  const m = t.match(/[?&]rejoin=([A-Za-z0-9_-]{8,})/);
+  const m = t.match(/[?&](?:rejoin|invite)=([A-Za-z0-9_-]{8,})/);
   if (m) return { key: m[1] };
   if (/^[A-Za-z0-9_-]{12,}$/.test(t)) return { key: t };
   return {};

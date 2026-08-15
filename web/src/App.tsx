@@ -89,7 +89,8 @@ export default function App() {
   const params = useMemo(() => new URLSearchParams(location.search), []);
   const shareView = !!(params.get('id') && params.get('share'));
   const rejoinKey = params.get('rejoin') || undefined;
-  const [tab, setTab] = useState<Tab>(shareView || rejoinKey ? 'mycase' : params.get('id') ? 'mycase' : 'public');
+  const inviteKey = params.get('invite') || undefined;
+  const [tab, setTab] = useState<Tab>(shareView || rejoinKey || inviteKey ? 'mycase' : params.get('id') ? 'mycase' : 'public');
   // follow live browser language changes while the user hasn't chosen explicitly
   useEffect(() => {
     const onChange = () => { if (!localStorage.getItem('lang')) setLangState(detectLang()); };
@@ -116,9 +117,9 @@ export default function App() {
       {tab === 'stats' && <Stats t={t} />}
       {tab === 'mycase' && (shareView
         ? <Caseworker t={t} anonId={params.get('id')!} share={params.get('share')!} />
-        : <MyCase t={t} lang={lang} presetId={params.get('id') || undefined} rejoinKey={rejoinKey} />)}
+        : <MyCase t={t} lang={lang} presetId={params.get('id') || undefined} rejoinKey={rejoinKey} inviteKey={inviteKey} />)}
       {tab === 'centers' && <Centers t={t} />}
-      {tab === 'help' && <Help />}
+      {tab === 'help' && <><Help /><BatchTool t={t} /></>}
       {tab === 'impressum' && <Legal page="impressum" />}
       {tab === 'datenschutz' && <Legal page="datenschutz" />}
       <footer>
@@ -561,11 +562,74 @@ function Rejoin({ t, presetKey, onBack, onDone }: { t: Record<string, string>; p
   );
 }
 
-function MyCase({ t, lang, presetId, rejoinKey }: { t: Record<string, string>; lang: Lang; presetId?: string; rejoinKey?: string }) {
+// Claim a pre-printed invite sticker: choose a PIN, case is created, and the
+// printed QR itself becomes the personal rejoin QR (keep the sticker!).
+function ClaimInvite({ t, lang, inviteKey, onRejoin, onDone }: { t: Record<string, string>; lang: Lang; inviteKey: string; onRejoin: () => void; onDone: (s: Session) => void }) {
+  const [state, setState] = useState<'checking' | 'fresh' | 'used' | 'bad'>('checking');
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [res, setRes] = useState<{ anon_id: string; token: string; pin: string; rejoin_key: string } | null>(null);
+  useEffect(() => {
+    fetch(`/api/invite/${encodeURIComponent(inviteKey)}`).then(async r => {
+      if (!r.ok) return setState('bad');
+      const d = await r.json();
+      setState(d.claimed ? 'used' : 'fresh');
+    }).catch(() => setState('bad'));
+  }, [inviteKey]);
+  const claim = async (p: string) => {
+    setBusy(true); setErr('');
+    const r = await fetch('/api/invite/claim', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: inviteKey, pin: p, lang }),
+    });
+    const d = await r.json();
+    setBusy(false);
+    if (!r.ok) { setErr(d.error || '?'); if (r.status === 409) setState('used'); return; }
+    saveSession(d, d.rejoin_key);
+    setRes(d);
+  };
+  if (state === 'checking') return <div className="card center-card"><p className="hint">…</p></div>;
+  if (state === 'bad') return <div className="card center-card"><p className="err">{t.inviteBad}</p></div>;
+  if (state === 'used') {
+    // already activated: same QR + PIN = rejoin
+    return (
+      <div className="card center-card">
+        <p className="hint">{t.inviteUsed}</p>
+        <button className="primary wide" onClick={onRejoin}>{t.rejoinTitle}</button>
+      </div>
+    );
+  }
+  if (res) {
+    return (
+      <div className="card center-card">
+        <div className="secret"><b>! {t.pinRemember}</b></div>
+        <label>{t.yourId}</label>
+        <div className="mono big-id">{res.anon_id}</div>
+        <label>{t.pinYour}</label>
+        <div className="big-pin">{res.pin}</div>
+        <p className="hint">{t.inviteHint}</p>
+        <button className="primary wide" onClick={() => onDone(res)}>{t.openCase}</button>
+      </div>
+    );
+  }
+  return (
+    <div className="card center-card">
+      <h3>{t.inviteTitle}</h3>
+      <p className="hint">{t.inviteHint}</p>
+      <label>{t.pinYour}</label>
+      <PinPad value={pin} onChange={v => { setPin(v); setErr(''); }} />
+      <button className="primary wide" disabled={busy || pin.length !== 6} onClick={() => claim(pin)}>{t.inviteClaim}</button>
+      {err && <p className="err">{err}</p>}
+    </div>
+  );
+}
+
+function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string, string>; lang: Lang; presetId?: string; rejoinKey?: string; inviteKey?: string }) {
   const [anonId, setAnonId] = useState(presetId || localStorage.getItem('anon_id') || '');
-  const [token, setToken] = useState(rejoinKey ? '' : localStorage.getItem('token') || '');
-  const [mode, setMode] = useState<'welcome' | 'register' | 'rejoin' | 'case'>(
-    rejoinKey ? 'rejoin' : localStorage.getItem('token') ? 'case' : 'welcome');
+  const [token, setToken] = useState(rejoinKey || inviteKey ? '' : localStorage.getItem('token') || '');
+  const [mode, setMode] = useState<'welcome' | 'register' | 'rejoin' | 'invite' | 'case'>(
+    inviteKey ? 'invite' : rejoinKey ? 'rejoin' : localStorage.getItem('token') ? 'case' : 'welcome');
   const [status, setStatus] = useState('reception');
   const [centerId, setCenterId] = useState('');
   const [note, setNote] = useState('');
@@ -713,6 +777,7 @@ function MyCase({ t, lang, presetId, rejoinKey }: { t: Record<string, string>; l
   }
   if (mode === 'register') return <Register t={t} lang={lang} onBack={() => setMode('welcome')} onDone={openSession} />;
   if (mode === 'rejoin') return <Rejoin t={t} presetKey={rejoinKey} onBack={() => setMode(token ? 'case' : 'welcome')} onDone={openSession} />;
+  if (mode === 'invite') return <ClaimInvite t={t} lang={lang} inviteKey={inviteKey!} onRejoin={() => setMode('rejoin')} onDone={openSession} />;
 
   return (
     <>
@@ -885,6 +950,117 @@ function Help() {
           <div><a href={a.url} target="_blank" rel="noreferrer">{a.url}</a> · <a href={`tel:${a.phone.replace(/ /g, '')}`}>{a.phone}</a></div>
         </div>
       ))}
+    </div>
+  );
+}
+
+// Staff tool: pre-print batches of one-time first-login QR stickers, and check
+// which sticker numbers of a printed batch were used (day granularity only).
+function BatchTool({ t }: { t: Record<string, string> }) {
+  const [label, setLabel] = useState('');
+  const [count, setCount] = useState(20);
+  const [busy, setBusy] = useState(false);
+  const [batch, setBatch] = useState<{ batch_id: string; label: string | null; keys: string[] } | null>(null);
+  const [checkId, setCheckId] = useState('');
+  const [status, setStatus] = useState<{ batch_id: string; label: string | null; total: number; claimed: number; stickers: { idx: number; used: boolean; used_day: string | null }[] } | null>(null);
+  const [checkErr, setCheckErr] = useState('');
+  const qrsRef = useRef<HTMLDivElement>(null);
+
+  const create = async () => {
+    setBusy(true);
+    const r = await fetch('/api/invites', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ count, label }),
+    });
+    setBusy(false);
+    if (r.ok) setBatch(await r.json());
+  };
+
+  const printSheet = () => {
+    if (!batch || !qrsRef.current) return;
+    const w = window.open('', '_blank');
+    if (!w) return;
+    w.document.write(`<!doctype html><html><head><title>${batch.batch_id}</title><style>
+      body{font-family:system-ui,sans-serif;margin:24px;color:#111}
+      h1{font-size:16px} .mono{font-family:ui-monospace,monospace}
+      .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}
+      .sticker{border:1.5px dashed #999;border-radius:8px;padding:10px;text-align:center;
+        break-inside:avoid;page-break-inside:avoid}
+      .sticker .no{font-size:11px;color:#555;margin-top:4px}
+      .sticker .brand{font-size:10px;color:#555}
+      .head{font-size:12px;color:#333}</style></head><body>
+      <h1>[rs] refugeestatus.eu — ${t.batchTitle}</h1>
+      <p class="head">${t.batchLabel}: <b>${batch.label || '—'}</b> · Batch: <b class="mono">${batch.batch_id}</b></p>
+      <div class="grid">${qrsRef.current.innerHTML}</div>
+      </body></html>`);
+    w.document.close(); w.focus(); w.print();
+  };
+
+  const check = async () => {
+    setCheckErr(''); setStatus(null);
+    const r = await fetch(`/api/invites/${encodeURIComponent(checkId.trim())}`);
+    if (!r.ok) return setCheckErr(t.batchUnknown);
+    setStatus(await r.json());
+  };
+
+  return (
+    <div className="card">
+      <h3>{t.batchTitle}</h3>
+      <p className="hint">{t.batchHint}</p>
+      {!batch ? (
+        <>
+          <label>{t.batchLabel}</label>
+          <input value={label} onChange={e => setLabel(e.target.value)} maxLength={120} />
+          <label>{t.batchCount}</label>
+          <input type="number" min={1} max={200} value={count}
+            onChange={e => setCount(Math.min(200, Math.max(1, Number(e.target.value) || 1)))} style={{ width: 100 }} />
+          <div className="btnrow">
+            <button className="primary" disabled={busy} onClick={create}>{t.batchCreate}</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="ok"><b className="mono">{batch.batch_id}</b> — {batch.keys.length} × QR</p>
+          <p className="hint">! {t.batchKeep}</p>
+          <div className="btnrow">
+            <button className="primary" onClick={printSheet}>{t.batchPrint}</button>
+            <button onClick={() => setBatch(null)}>← {t.back}</button>
+          </div>
+          <div style={{ display: 'none' }} ref={qrsRef}>
+            {batch.keys.map((k, i) => (
+              <div key={k} className="sticker">
+                <QRCodeSVG value={`${location.origin}/?invite=${k}`} size={110} marginSize={2} />
+                <div className="no">{t.stickerNo} #{i + 1} · <span className="mono">{batch.batch_id}</span></div>
+                <div className="brand">refugeestatus.eu</div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      <h3 style={{ marginTop: 24 }}>{t.batchStatusTitle}</h3>
+      <p className="hint">{t.batchStatusHint}</p>
+      <div className="linkrow">
+        <input className="mono" value={checkId} onChange={e => setCheckId(e.target.value)} placeholder="BATCH-XXXX-XXXX" />
+        <button disabled={!checkId.trim()} onClick={check}>{t.batchCheck}</button>
+      </div>
+      {checkErr && <p className="err">{checkErr}</p>}
+      {status && (
+        <>
+          <p>{status.label || '—'} · {status.claimed}/{status.total}</p>
+          <table>
+            <thead><tr><th>{t.stickerNo}</th><th>{t.status}</th></tr></thead>
+          <tbody>
+              {status.stickers.map(s => (
+                <tr key={s.idx}>
+                  <td>#{s.idx}</td>
+                  <td>{s.used ? `${t.usedOn} ${s.used_day}` : t.unused}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
     </div>
   );
 }

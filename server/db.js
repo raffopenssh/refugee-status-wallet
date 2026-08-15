@@ -64,6 +64,20 @@ try { db.exec('ALTER TABLE cases ADD COLUMN pin_hash TEXT'); } catch { /* exists
 try { db.exec('ALTER TABLE cases ADD COLUMN rejoin_hash TEXT'); } catch { /* exists */ }
 // document classification: bescheid | ladung | verfahrensanordnung | zustellung | sonstiges
 try { db.exec('ALTER TABLE events ADD COLUMN doc_type TEXT'); } catch { /* exists */ }
+// Pre-printed invite QR codes (govt/NGO sticker batches). Each row is a one-time
+// first-login link: inert until claimed, then its key becomes the case's rejoin key.
+// We store only the hash; the plain key exists only on the printed sticker.
+// Deliberately NO anon_id column: the server never links sticker batches to cases.
+db.exec(`CREATE TABLE IF NOT EXISTS invites (
+  key_hash TEXT PRIMARY KEY,
+  batch_id TEXT NOT NULL,
+  label TEXT,
+  created_at TEXT NOT NULL,
+  claimed_at TEXT
+)`);
+// sticker number within the batch (printed on the sticker) so staff can see
+// which physical stickers were used without the server knowing the keys
+try { db.exec('ALTER TABLE invites ADD COLUMN idx INTEGER'); } catch { /* exists */ }
 db.exec(`CREATE TABLE IF NOT EXISTS appointments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   anon_id TEXT NOT NULL REFERENCES cases(anon_id),

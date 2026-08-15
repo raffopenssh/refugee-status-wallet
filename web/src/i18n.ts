@@ -26,6 +26,9 @@ type Keys =
   | 'rejoinNoQr' | 'rejoinCamErr' | 'openCase' | 'haveCase' | 'newHere' | 'saveLink' | 'copyLink' | 'copied'
   | 'screenshotHint' | 'docType' | 'docTypeHint'
   | 'dt_bescheid' | 'dt_ladung' | 'dt_verfahrensanordnung' | 'dt_zustellung' | 'dt_karte' | 'dt_sonstiges' | 'back'
+  | 'inviteTitle' | 'inviteHint' | 'inviteClaim' | 'inviteUsed' | 'inviteBad'
+  | 'batchTitle' | 'batchHint' | 'batchLabel' | 'batchCount' | 'batchCreate' | 'batchPrint' | 'batchKeep'
+  | 'batchStatusTitle' | 'batchStatusHint' | 'batchCheck' | 'stickerNo' | 'usedOn' | 'unused' | 'batchUnknown'
 
 const en: Record<Keys, string> = {
   title: 'refugeestatus.eu', tagline: 'Anonymous, tamper-evident tracking of refugee whereabouts. Nobody sees your details without your permission.',
@@ -76,6 +79,20 @@ const en: Record<Keys, string> = {
   dt_bescheid: 'Decision (Bescheid)', dt_ladung: 'Summons / interview invitation (Ladung)',
   dt_verfahrensanordnung: 'Procedural order (Verfahrensanordnung)', dt_zustellung: 'Delivery note (Zustellung)',
   dt_karte: 'Procedure card (Verfahrenskarte / white card)', dt_sonstiges: 'Other letter',
+  inviteTitle: 'Activate your anonymous case',
+  inviteHint: 'You scanned a new code from a printed sticker or sheet. Choose a 6-digit PIN to activate it. Afterwards the SAME printed QR code plus your PIN opens your case on any phone — keep the sticker.',
+  inviteClaim: 'Choose PIN and activate',
+  inviteUsed: 'This code is already activated. If it is yours, enter your PIN to open your case.',
+  inviteBad: 'This code is not valid. Ask the staff who gave it to you for a new one.',
+  batchTitle: 'Pre-print QR codes (staff)',
+  batchHint: 'For govt / NGO staff: generate a batch of one-time first-login QR stickers to hand out or stick on paper files. Each code is inert until a person activates it with their own PIN; the server never learns which sticker belongs to which case.',
+  batchLabel: 'Batch label (e.g. intake desk, date)', batchCount: 'Number of codes',
+  batchCreate: 'Generate batch', batchPrint: 'Print sticker sheet',
+  batchKeep: 'Print now — the codes are shown only once and are stored only as hashes.',
+  batchStatusTitle: 'Check a printed batch',
+  batchStatusHint: 'Enter your batch ID (printed on the sheet) to see which sticker numbers were activated. Only the day of first use is shown — exact times are withheld so stickers cannot be matched to individual cases.',
+  batchCheck: 'Check batch', stickerNo: 'Sticker', usedOn: 'activated on', unused: 'not used yet',
+  batchUnknown: 'Unknown batch ID.',
 };
 
 const de: Record<Keys, string> = {
@@ -128,6 +145,20 @@ const de: Record<Keys, string> = {
   dt_bescheid: 'Bescheid', dt_ladung: 'Ladung / Einvernahmetermin',
   dt_verfahrensanordnung: 'Verfahrensanordnung', dt_zustellung: 'Zustellnachweis (RSa/RSb)',
   dt_karte: 'Verfahrenskarte (weiße Karte)', dt_sonstiges: 'Anderes Schreiben',
+  inviteTitle: 'Deinen anonymen Fall aktivieren',
+  inviteHint: 'Du hast einen neuen Code von einem gedruckten Sticker oder Blatt gescannt. Wähle eine 6-stellige PIN, um ihn zu aktivieren. Danach öffnet DERSELBE gedruckte QR-Code plus deine PIN deinen Fall auf jedem Handy — heb den Sticker auf.',
+  inviteClaim: 'PIN wählen und aktivieren',
+  inviteUsed: 'Dieser Code ist bereits aktiviert. Wenn er deiner ist, gib deine PIN ein, um deinen Fall zu öffnen.',
+  inviteBad: 'Dieser Code ist ungültig. Frag die Person, die ihn dir gegeben hat, nach einem neuen.',
+  batchTitle: 'QR-Codes vordrucken (Mitarbeitende)',
+  batchHint: 'Für Behörden / NGOs: Erzeuge einen Stapel einmaliger Erst-Login-QR-Sticker zum Verteilen oder Aufkleben auf Papierakten. Jeder Code ist inaktiv, bis eine Person ihn mit eigener PIN aktiviert; der Server erfährt nie, welcher Sticker zu welchem Fall gehört.',
+  batchLabel: 'Stapel-Bezeichnung (z.B. Aufnahmestelle, Datum)', batchCount: 'Anzahl Codes',
+  batchCreate: 'Stapel erzeugen', batchPrint: 'Sticker-Bogen drucken',
+  batchKeep: 'Jetzt drucken — die Codes werden nur einmal angezeigt und nur als Hashes gespeichert.',
+  batchStatusTitle: 'Gedruckten Stapel prüfen',
+  batchStatusHint: 'Stapel-ID eingeben (steht auf dem Bogen), um zu sehen, welche Sticker-Nummern aktiviert wurden. Es wird nur der Tag der ersten Nutzung angezeigt — genaue Zeiten werden zurückgehalten, damit Sticker keinen einzelnen Fällen zugeordnet werden können.',
+  batchCheck: 'Stapel prüfen', stickerNo: 'Sticker', usedOn: 'aktiviert am', unused: 'noch nicht genutzt',
+  batchUnknown: 'Unbekannte Stapel-ID.',
 };
 
 const ar: Record<Keys, string> = {
@@ -161,6 +192,11 @@ const ar: Record<Keys, string> = {
   dt_bescheid: 'قرار (Bescheid)', dt_ladung: 'استدعاء / موعد مقابلة (Ladung)',
   dt_verfahrensanordnung: 'أمر إجرائي (Verfahrensanordnung)', dt_zustellung: 'إشعار تسليم (Zustellung)',
   dt_karte: 'بطاقة الإجراء (البطاقة البيضاء)', dt_sonstiges: 'كتاب آخر',
+  inviteTitle: 'تفعيل ملفك المجهول',
+  inviteHint: 'مسحت رمزًا جديدًا من ملصق أو ورقة مطبوعة. اختر رقمًا سريًا من 6 أرقام لتفعيله. بعد ذلك يفتح نفس رمز QR المطبوع مع رقمك السري ملفك على أي هاتف — احتفظ بالملصق.',
+  inviteClaim: 'اختيار الرقم السري والتفعيل',
+  inviteUsed: 'هذا الرمز مفعّل بالفعل. إذا كان لك، أدخل رقمك السري لفتح ملفك.',
+  inviteBad: 'هذا الرمز غير صالح. اطلب رمزًا جديدًا ممن أعطاك إياه.',
 };
 
 const fa: Record<Keys, string> = {
@@ -194,6 +230,11 @@ const fa: Record<Keys, string> = {
   dt_bescheid: 'تصمیم (Bescheid)', dt_ladung: 'احضاریه / وقت مصاحبه (Ladung)',
   dt_verfahrensanordnung: 'دستور روند پرونده (Verfahrensanordnung)', dt_zustellung: 'رسید ابلاغ (Zustellung)',
   dt_karte: 'کارت روند پناهندگی (کارت سفید)', dt_sonstiges: 'نامه دیگر',
+  inviteTitle: 'فعال‌سازی پرونده ناشناس شما',
+  inviteHint: 'شما یک کد جدید از یک برچسب یا برگه چاپی اسکن کردید. یک رمز ۶ رقمی انتخاب کنید تا فعال شود. پس از آن همان کد QR چاپی به همراه رمز شما پرونده‌تان را روی هر تلفنی باز می‌کند — برچسب را نگه دارید.',
+  inviteClaim: 'انتخاب رمز و فعال‌سازی',
+  inviteUsed: 'این کد قبلاً فعال شده است. اگر مال شماست، رمز خود را وارد کنید تا پرونده‌تان باز شود.',
+  inviteBad: 'این کد معتبر نیست. از کسی که آن را به شما داد کد جدیدی بخواهید.',
 };
 
 const fr: Record<Keys, string> = {

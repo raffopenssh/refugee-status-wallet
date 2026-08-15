@@ -25,6 +25,12 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
 - i18n in `web/src/i18n.ts` (en, de, ar, fa, so, ps, fr, uk); RTL handled via `dir`.
 - Centers seeded in `server/db.js` (Austria: reception, detention/PAZ,
   federal care incl. container-only facilities). Add countries there.
+- **Pre-printed invites**: staff (Help tab) generate batches of one-time
+  first-login QR stickers (`POST /api/invites`, plain keys shown once, stored
+  as hashes only, no anon_id link). Refugee scans `/?invite=KEY`, picks a PIN
+  (`POST /api/invite/claim`); the printed QR then doubles as the rejoin QR.
+  Batch status (`GET /api/invites/:batchId`) shows per-sticker used/unused with
+  claim time truncated to the day, so stickers stay unlinkable to cases.
 
 ## Build / run / test
 

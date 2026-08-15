@@ -16,7 +16,7 @@ let proc;
 before(async () => {
   proc = spawn(process.execPath, ['index.js'], {
     cwd: new URL('.', import.meta.url).pathname,
-    env: { ...process.env, RS_DB: path.join(dir, 'test.db'), PORT: String(PORT) },
+    env: { ...process.env, RS_DB: path.join(dir, 'test.db'), PORT: String(PORT), RS_REG_LIMIT: '30' },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise((ok, no) => {
@@ -104,4 +104,53 @@ test('public table computes days_held from detention spans', async () => {
   const me2 = (await j(await fetch(B + '/api/public'))).find(r => r.anon_id === anon_id);
   assert.strictEqual(me2.status, 'released');
   assert.strictEqual(me2.days_held, 0, 'detention span closed by release');
+});
+
+test('alert can be resolved; has_alert reflects only active alerts', async () => {
+  const { anon_id, token } = await j(await post('/api/register', {}));
+  const H = { 'X-Case-Token': token };
+  await post('/api/alert', { anon_id }, H);
+  let me = (await j(await fetch(B + '/api/public'))).find(r => r.anon_id === anon_id);
+  assert.strictEqual(me.has_alert, true, 'alert raised');
+  await post('/api/alert/resolve', { anon_id }, H);
+  me = (await j(await fetch(B + '/api/public'))).find(r => r.anon_id === anon_id);
+  assert.strictEqual(me.has_alert, false, 'alert resolved');
+  // append-only: both events remain in the audit chain
+  const audit = await j(await fetch(`${B}/api/audit/${anon_id}`));
+  assert.ok(audit.chain_intact);
+  assert.ok(audit.events.some(e => e.kind === 'alert'));
+  assert.ok(audit.events.some(e => e.kind === 'alert_resolved'));
+});
+
+test('ics calendar export: owner and consent access, valid VCALENDAR', async () => {
+  const { anon_id, token } = await j(await post('/api/register', {}));
+  const H = { 'X-Case-Token': token };
+  const due = new Date(Date.now() + 3 * 864e5).toISOString();
+  await post('/api/appointment', { anon_id, due_ts: due, title: 'BFA interview; Vienna, 3rd floor' }, H);
+  const r = await fetch(`${B}/api/appointments/${anon_id}/calendar.ics?token=${encodeURIComponent(token)}`);
+  assert.strictEqual(r.status, 200);
+  assert.match(r.headers.get('content-type'), /text\/calendar/);
+  const ics = await r.text();
+  assert.ok(ics.startsWith('BEGIN:VCALENDAR'));
+  assert.ok(ics.includes('BEGIN:VEVENT'));
+  assert.ok(ics.includes('SUMMARY:BFA interview\\; Vienna\\, 3rd floor'), 'ICS escaping');
+  assert.ok(ics.includes('TRIGGER:-P2D'), 'has reminder alarm');
+  assert.strictEqual((await fetch(`${B}/api/appointments/${anon_id}/calendar.ics`)).status, 403, 'no public access');
+  const { code } = await j(await post('/api/consent', { anon_id }, H));
+  assert.strictEqual((await fetch(`${B}/api/appointments/${anon_id}/calendar.ics?share=${code}`)).status, 200, 'consent access');
+});
+
+test('stats includes detention_over_60d list', async () => {
+  const s = await j(await fetch(B + '/api/stats'));
+  assert.ok(Array.isArray(s.detention_over_60d));
+  assert.ok(Array.isArray(s.long_waits));
+});
+
+// must run last: exhausts the per-IP registration limit (RS_REG_LIMIT=30)
+test('register is rate-limited per IP', async () => {
+  let got429 = false;
+  for (let i = 0; i < 35; i++) {
+    if ((await post('/api/register', {})).status === 429) { got429 = true; break; }
+  }
+  assert.ok(got429, 'eventually returns 429');
 });

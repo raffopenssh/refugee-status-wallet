@@ -18,7 +18,9 @@ type Keys =
   | 'addCase' | 'addCaseHint' | 'filterPh' | 'allStatuses' | 'details' | 'activity'
   | 'qrHint' | 'alertBtn' | 'alertSent' | 'appointments' | 'apptTitlePh' | 'apptAdd'
   | 'apptDone' | 'overdue' | 'help' | 'eraseBtn' | 'eraseConfirm' | 'erased'
-  | 'exportBtn' | 'myCodes' | 'revoke' | 'accessLog' | 'caseworker' | 'readOnly' | 'timeline' | 'daysHeld';
+  | 'stats' | 'icsBtn' | 'icsHint' | 'resolveBtn' | 'alertResolved' | 'printBtn'
+  | 'euNote' | 'euOver6m' | 'euDetLong' | 'missing30' | 'byStatus' | 'byCenter' | 'avgDays' | 'cases'
+  | 'exportBtn' | 'myCodes' | 'revoke' | 'accessLog' | 'caseworker' | 'readOnly' | 'timeline' | 'daysHeld'
 
 const en: Record<Keys, string> = {
   title: 'refugeestatus.eu', tagline: 'Anonymous, tamper-evident tracking of refugee whereabouts. Nobody sees your details without your permission.',
@@ -46,6 +48,14 @@ const en: Record<Keys, string> = {
   exportBtn: 'Download my case (JSON)', myCodes: 'My share codes', revoke: 'Revoke',
   accessLog: 'Who accessed my case', caseworker: 'Caseworker view', readOnly: 'Read-only, shared with consent', timeline: 'Timeline',
   daysHeld: 'Days held',
+  stats: 'Statistics', icsBtn: 'Add to phone calendar (.ics)',
+  icsHint: 'Downloads a calendar file. Your phone will remind you 2 days and 3 hours before each date. No email or phone number needed.',
+  resolveBtn: 'Resolve alert', alertResolved: 'Alert marked resolved',
+  printBtn: 'Print case sheet',
+  euNote: 'Thresholds follow the EU Pact on Migration and Asylum (2024): asylum decisions are due within 6 months (Regulation (EU) 2024/1348, extendable), and detention must be as short as possible with a strict upper bound (Directive (EU) 2024/1346, Return Directive 2008/115/EC).',
+  euOver6m: 'Cases over 6-month decision deadline', euDetLong: 'Detention over 60 days',
+  missing30: 'No contact for 30+ days', byStatus: 'By status', byCenter: 'By center',
+  avgDays: 'Avg days', cases: 'Cases',
 };
 
 const de: Record<Keys, string> = {
@@ -75,6 +85,14 @@ const de: Record<Keys, string> = {
   exportBtn: 'Meinen Fall herunterladen (JSON)', myCodes: 'Meine Freigabecodes', revoke: 'Widerrufen',
   accessLog: 'Wer hat meinen Fall eingesehen', caseworker: 'Sachbearbeiter-Ansicht', readOnly: 'Nur lesend, mit Zustimmung geteilt', timeline: 'Verlauf',
   daysHeld: 'Tage angehalten',
+  stats: 'Statistik', icsBtn: 'In Handy-Kalender übernehmen (.ics)',
+  icsHint: 'Lädt eine Kalenderdatei. Dein Handy erinnert dich 2 Tage und 3 Stunden vor jedem Termin. Keine E-Mail, keine Telefonnummer nötig.',
+  resolveBtn: 'Alarm aufheben', alertResolved: 'Alarm als aufgehoben vermerkt',
+  printBtn: 'Fallblatt drucken',
+  euNote: 'Schwellenwerte folgen dem EU-Migrations- und Asylpakt (2024): Asylentscheidungen binnen 6 Monaten (Verordnung (EU) 2024/1348, verlängerbar), Schubhaft so kurz wie möglich mit strikter Obergrenze (Richtlinie (EU) 2024/1346, Rückführungsrichtlinie 2008/115/EG).',
+  euOver6m: 'Fälle über 6-Monats-Entscheidungsfrist', euDetLong: 'Schubhaft über 60 Tage',
+  missing30: 'Kein Kontakt seit 30+ Tagen', byStatus: 'Nach Status', byCenter: 'Nach Einrichtung',
+  avgDays: 'Ø Tage', cases: 'Fälle',
 };
 
 const ar: Record<Keys, string> = {

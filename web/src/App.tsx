@@ -4,7 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { LANGS, RTL, T, WHY, type Lang } from './i18n';
 import './index.css';
 
-type Tab = 'public' | 'mycase' | 'centers' | 'help' | 'impressum' | 'datenschutz';
+type Tab = 'public' | 'mycase' | 'centers' | 'stats' | 'help' | 'impressum' | 'datenschutz';
 type PubRow = {
   anon_id: string; status: string | null; last_seen: string | null; checkins: number;
   center: string | null; center_type: string | null; days_in_system: number;
@@ -107,10 +107,11 @@ export default function App() {
       </header>
       <p className="tag">{t.tagline}</p>
       <nav>
-        {(['public', 'mycase', 'centers', 'help'] as Tab[]).map(x =>
+        {(['public', 'mycase', 'centers', 'stats', 'help'] as Tab[]).map(x =>
           <button key={x} className={tab === x ? 'on' : ''} onClick={() => setTab(x)}>{t[x as 'public']}</button>)}
       </nav>
       {tab === 'public' && <><PublicTable t={t} lang={lang} /><Why lang={lang} /></>}
+      {tab === 'stats' && <Stats t={t} />}
       {tab === 'mycase' && (shareView
         ? <Caseworker t={t} anonId={params.get('id')!} share={params.get('share')!} />
         : <MyCase t={t} presetId={params.get('id') || undefined} />)}
@@ -180,6 +181,72 @@ function Why({ lang }: { lang: Lang }) {
 }
 
 type SortKey = 'anon_id' | 'status' | 'days_in_system' | 'days_held' | 'checkins' | 'last_seen';
+
+// Aggregate statistics for administrations/NGOs, framed by the EU Pact on
+// Migration and Asylum (2024): 6-month decision deadline, detention as short
+// as possible. Pure HTML/CSS bars, no chart dependency.
+function Stats({ t }: { t: Record<string, string> }) {
+  const [d, setD] = useState<any>(null);
+  useEffect(() => { fetch('/api/stats').then(r => r.json()).then(setD); }, []);
+  if (!d) return <div className="card">…</div>;
+  const total = d.by_status.reduce((s: number, r: any) => s + r.n, 0) || 1;
+  const maxCases = Math.max(...d.by_center.map((c: any) => c.cases), 1);
+  const Bar = ({ frac, color }: { frac: number; color: string }) => (
+    <div className="bar"><div className="bar-fill" style={{ width: `${Math.max(2, frac * 100)}%`, background: color }} /></div>
+  );
+  return (
+    <>
+      <div className="card">
+        <h3>{t.byStatus}</h3>
+        {d.by_status.map((r: any) => (
+          <div key={r.status} className="stat-row">
+            <span className="stat-label">{t['st_' + r.status] || r.status}</span>
+            <Bar frac={r.n / total} color={SCOL[r.status] || '#9ca3af'} />
+            <span className="stat-n">{r.n}</span>
+          </div>
+        ))}
+      </div>
+      <div className="card">
+        <h3>{t.byCenter}</h3>
+        {d.by_center.map((c: any) => (
+          <div key={c.center} className="stat-row">
+            <span className="stat-label" title={c.center}>{c.center}</span>
+            <Bar frac={c.cases / maxCases} color={c.type === 'detention' ? SCOL.detention : c.type === 'reception' ? SCOL.reception : '#64748b'} />
+            <span className="stat-n">{c.cases} / {c.avg_days ?? '—'} {t.avgDays}</span>
+          </div>
+        ))}
+      </div>
+      <div className="card">
+        <h3>{t.euOver6m} ({d.long_waits.length})</h3>
+        {d.long_waits.slice(0, 10).map((r: any) => (
+          <div key={r.anon_id} className="stat-row">
+            <span className="stat-label mono">{r.anon_id}</span>
+            <span className="stat-n">{r.days} {t.days.toLowerCase()}</span>
+          </div>
+        ))}
+        <h3>{t.euDetLong} ({d.detention_over_60d.length})</h3>
+        {d.detention_over_60d.slice(0, 10).map((r: any) => (
+          <div key={r.anon_id} className="stat-row">
+            <span className="stat-label mono">{r.anon_id}</span>
+            <span className="stat-n" style={{ color: SCOL.detention }}>{r.days} {t.daysHeld.toLowerCase()}</span>
+          </div>
+        ))}
+        <h3>{t.missing30} ({d.missing_30d.length})</h3>
+        {d.missing_30d.slice(0, 10).map((r: any) => (
+          <div key={r.anon_id} className="stat-row">
+            <span className="stat-label mono">{r.anon_id}</span>
+            <span className="stat-n">{fmt(r.last_seen)}</span>
+          </div>
+        ))}
+        <p className="hint">{t.euNote}</p>
+        <div className="btnrow">
+          <a href="/api/stats.csv"><button>CSV: {t.byCenter}</button></a>
+          <a href="/api/public.csv"><button>CSV: {t.public}</button></a>
+        </div>
+      </div>
+    </>
+  );
+}
 
 function PublicTable({ t, lang }: { t: Record<string, string>; lang: Lang }) {
   const [rows, setRows] = useState<PubRow[]>([]);
@@ -354,6 +421,40 @@ function MyCase({ t, presetId }: { t: Record<string, string>; presetId?: string 
     setMsg(r.ok ? t.alertSent : (await r.json()).error);
   };
 
+  const resolveAlert = async () => {
+    const r = await fetch('/api/alert/resolve', { method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId }) });
+    setMsg(r.ok ? t.alertResolved : (await r.json()).error);
+  };
+
+  const downloadIcs = () => { window.open(`/api/appointments/${anonId}/calendar.ics?token=${encodeURIComponent(token)}`, '_blank'); };
+
+  // Printable one-pager: ID, QR back-link, open appointments, verification URL.
+  // For people without a reliable phone — the sheet alone recovers the case.
+  const printSheet = () => {
+    const qr = document.getElementById('case-qr')?.outerHTML || '';
+    const open_ = appts.filter(a => !a.done);
+    const w = window.open('', '_blank');
+    if (!w) return;
+    w.document.write(`<!doctype html><html><head><title>${anonId}</title><style>
+      body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;color:#111}
+      h1{font-size:20px} .mono{font-family:ui-monospace,monospace}
+      table{border-collapse:collapse;width:100%;margin-top:8px}
+      td,th{border:1px solid #999;padding:6px 8px;text-align:left;font-size:13px}
+      .foot{margin-top:24px;font-size:11px;color:#555}
+      svg{margin-top:12px}</style></head><body>
+      <h1>[rs] refugeestatus.eu — ${t.printBtn}</h1>
+      <p>${t.anonId}: <b class="mono">${anonId}</b></p>
+      ${qr}
+      <p class="mono">${location.origin}/?id=${anonId}</p>
+      <h2>${t.appointments}</h2>
+      <table><tr><th>${t.apptTitlePh}</th><th>Date</th></tr>
+      ${open_.map(a => `<tr><td>${a.title}</td><td>${new Date(a.due_ts).toLocaleString()}</td></tr>`).join('') || '<tr><td colspan=2>—</td></tr>'}
+      </table>
+      <p class="foot">${t.verify}: ${location.origin}/api/audit/${anonId}<br>${t.privacy}</p>
+      </body></html>`);
+    w.document.close(); w.focus(); w.print();
+  };
+
   const upload = async (f: File) => {
     const buf = await f.arrayBuffer();
     const b64 = btoa(new Uint8Array(buf).reduce((s, b) => s + String.fromCharCode(b), ''));
@@ -432,7 +533,10 @@ function MyCase({ t, presetId }: { t: Record<string, string>; presetId?: string 
         <div className="btnrow">
           <button className="primary" onClick={checkin} disabled={!ready}>{t.send}</button>
           <button className="danger" onClick={alert_} disabled={!ready}>! {t.alertBtn}</button>
+          <button onClick={resolveAlert} disabled={!ready}>{t.resolveBtn}</button>
+          <button onClick={printSheet} disabled={!ready}>{t.printBtn}</button>
         </div>
+        <div style={{ display: 'none' }}><QRCodeSVG id="case-qr" value={`${location.origin}/?id=${anonId}`} size={140} /></div>
         {msg && <p className={msg === t.sent || msg === t.alertSent || msg === t.erased ? 'ok' : 'err'}>{msg}</p>}
       </div>
 
@@ -445,7 +549,9 @@ function MyCase({ t, presetId }: { t: Record<string, string>; presetId?: string 
         <div className="btnrow">
           <button onClick={addAppt} disabled={!ready || !apptTitle || !apptDue}>{t.apptAdd}</button>
           <button onClick={loadAppts} disabled={!ready}>{t.load}</button>
+          <button onClick={downloadIcs} disabled={!ready || !appts.some(a => !a.done)}>{t.icsBtn}</button>
         </div>
+        <p className="hint">{t.icsHint}</p>
         {appts.filter(a => !a.done).map(a => (
           <div key={a.id} className={`appt ${Date.parse(a.due_ts) < now ? 'appt-over' : ''}`}>
             <div>

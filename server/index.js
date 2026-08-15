@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import db, { sha256, appendEvent } from './db.js';
 
 const app = express();
+app.set('trust proxy', 'loopback'); // vite dev proxy forwards X-Forwarded-For
 app.use(express.json({ limit: '8mb' }));
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no confusable chars
@@ -26,7 +27,19 @@ function auth(req) {
 }
 
 // --- Registration: returns anon id + one-time-shown secret token ---
+// Rate-limited per IP: registering is cheap for a person, expensive for a spammer.
+const regHits = new Map(); // ip -> [timestamps]
+const REG_LIMIT = Number(process.env.RS_REG_LIMIT) || 5;
+function rateLimited(ip, max = REG_LIMIT, windowMs = 3600_000) {
+  const now = Date.now();
+  const hits = (regHits.get(ip) || []).filter(t => now - t < windowMs);
+  if (hits.length >= max) { regHits.set(ip, hits); return true; }
+  hits.push(now); regHits.set(ip, hits);
+  if (regHits.size > 10000) regHits.clear(); // crude memory bound
+  return false;
+}
 app.post('/api/register', (req, res) => {
+  if (rateLimited(req.ip)) return res.status(429).json({ error: 'too many registrations, try again later' });
   const anon_id = randId();
   const token = crypto.randomBytes(24).toString('base64url');
   const created_at = new Date().toISOString();
@@ -84,7 +97,7 @@ app.get('/api/public', (_req, res) => {
          WHERE e.anon_id=c.anon_id AND e.center_id IS NOT NULL ORDER BY seq DESC LIMIT 1) AS center_type
     FROM cases c ORDER BY c.created_at DESC LIMIT 500`).all();
   const now = Date.now();
-  const acts = db.prepare(`SELECT anon_id, ts, status, kind FROM events WHERE kind IN ('checkin','registered','alert') ORDER BY ts`).all();
+  const acts = db.prepare(`SELECT anon_id, ts, status, kind FROM events WHERE kind IN ('checkin','registered','alert','alert_resolved') ORDER BY ts`).all();
   const byId = {};
   for (const a of acts) (byId[a.anon_id] ||= []).push(a);
   res.json(rows.map(r => {
@@ -108,7 +121,8 @@ app.get('/api/public', (_req, res) => {
       ...r,
       days_in_system: Math.floor((now - Date.parse(r.created_at)) / 864e5),
       days_held: Math.round(heldMs / 864e5),
-      has_alert: evs.some(e => e.kind === 'alert'),
+      // active only: an alert not followed by an alert_resolved event
+      has_alert: evs.reduce((a, e) => e.kind === 'alert' ? true : e.kind === 'alert_resolved' ? false : a, false),
       activity: evs.map(e => [e.ts, e.status || e.kind]),
     };
   }));
@@ -218,16 +232,30 @@ app.get('/api/stats', (_req, res) => {
            ROUND(AVG(julianday('now') - julianday(c.created_at))) avg_days
     FROM events e JOIN centers ct ON ct.id=e.center_id JOIN cases c ON c.anon_id=e.anon_id
     GROUP BY ct.id ORDER BY cases DESC`).all();
+  // Regulation (EU) 2024/1348: first-instance asylum decision due within 6 months
   const longWaits = db.prepare(`
     SELECT anon_id, created_at,
            CAST(julianday('now') - julianday(created_at) AS INTEGER) days
     FROM cases WHERE julianday('now') - julianday(created_at) > 180
     ORDER BY days DESC LIMIT 50`).all();
+  // Directive (EU) 2024/1346 / Return Directive: detention as short as possible.
+  // Flag anyone whose latest status has been 'detention' for over 60 days.
+  const detentionLong = db.prepare(`
+    SELECT e.anon_id, MIN(e.ts) since,
+           CAST(julianday('now') - julianday(MIN(e.ts)) AS INTEGER) days
+    FROM events e
+    JOIN (SELECT anon_id, status FROM events WHERE status IS NOT NULL
+          GROUP BY anon_id HAVING seq=MAX(seq)) cur
+      ON cur.anon_id=e.anon_id AND cur.status='detention'
+    WHERE e.status='detention'
+      AND e.seq > COALESCE((SELECT MAX(seq) FROM events x
+                            WHERE x.anon_id=e.anon_id AND x.status IS NOT NULL AND x.status!='detention'), 0)
+    GROUP BY e.anon_id HAVING days > 60 ORDER BY days DESC LIMIT 50`).all();
   const stale = db.prepare(`
     SELECT c.anon_id, MAX(e.ts) last_seen FROM cases c JOIN events e ON e.anon_id=c.anon_id
     GROUP BY c.anon_id HAVING julianday('now') - julianday(MAX(e.ts)) > 30
     ORDER BY last_seen LIMIT 50`).all();
-  res.json({ by_status: byStatus, by_center: byCenter, long_waits: longWaits, missing_30d: stale });
+  res.json({ by_status: byStatus, by_center: byCenter, long_waits: longWaits, detention_over_60d: detentionLong, missing_30d: stale });
 });
 
 // --- Emergency alert: one tap, publicly visible distress flag ---
@@ -236,6 +264,14 @@ app.post('/api/alert', (req, res) => {
   if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
   const { lat, lon } = req.body;
   const r = appendEvent({ anon_id, kind: 'alert', status: null, lat, lon, note: req.body?.note || 'emergency alert' });
+  res.json({ ok: true, ...r });
+});
+
+// --- Resolve an active alert (append-only: new event, nothing deleted) ---
+app.post('/api/alert/resolve', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const r = appendEvent({ anon_id, kind: 'alert_resolved', status: null, note: req.body?.note || 'alert resolved' });
   res.json({ ok: true, ...r });
 });
 
@@ -322,6 +358,42 @@ app.get('/api/appointments/:anonId', (req, res) => {
   if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'appointments');
   if (!anon_id) return res.status(403).json({ error: 'permission required' });
   res.json(db.prepare('SELECT id, due_ts, title, done, created_at FROM appointments WHERE anon_id=? ORDER BY due_ts').all(anon_id));
+});
+
+// --- ICS calendar export: anonymous appointment reminders without email/SMS.
+// The refugee downloads this once; their phone's calendar then reminds them
+// of BFA interviews and appeal deadlines with no server-side identity at all.
+app.get('/api/appointments/:anonId/calendar.ics', (req, res) => {
+  let anon_id = auth(req);
+  if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'calendar');
+  if (!anon_id) return res.status(403).json({ error: 'permission required' });
+  const appts = db.prepare('SELECT id, due_ts, title, done FROM appointments WHERE anon_id=? AND done=0 ORDER BY due_ts').all(anon_id);
+  const icsDate = iso => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const esc = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+  const now = icsDate(new Date().toISOString());
+  const lines = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//refugeestatus.eu//appointments//EN',
+    'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    `X-WR-CALNAME:refugeestatus ${anon_id}`,
+  ];
+  for (const a of appts) {
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:appt-${a.id}-${anon_id}@refugeestatus.eu`,
+      `DTSTAMP:${now}`,
+      `DTSTART:${icsDate(a.due_ts)}`,
+      `SUMMARY:${esc(a.title)}`,
+      `DESCRIPTION:${esc(`refugeestatus.eu case ${anon_id}. Missing this date can seriously harm your asylum case.`)}`,
+      // remind 2 days and 3 hours ahead: enough to arrange transport
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(a.title)}`, 'TRIGGER:-P2D', 'END:VALARM',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(a.title)}`, 'TRIGGER:-PT3H', 'END:VALARM',
+      'END:VEVENT',
+    );
+  }
+  lines.push('END:VCALENDAR');
+  res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="refugeestatus-${anon_id}.ics"`);
+  res.send(lines.join('\r\n') + '\r\n');
 });
 
 // --- Audit: anyone can verify the hash chain of a case (no private data) ---

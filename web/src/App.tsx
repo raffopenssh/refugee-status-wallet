@@ -337,16 +337,16 @@ function StartHint({ t, onOpen, onHelper, onDismiss }: { t: Record<string, strin
   };
   return (
     <div className="starthint">
+      <button className="sh-x ghost sm" onClick={dismiss} aria-label={t.notNow}><CloseIcon /></button>
       <div className="sh-body">
         <b>{has ? t.continueCase : t.startHintTitle}</b>
         <p>{has ? t.accessHint : t.startHintBody}</p>
       </div>
       <div className="sh-actions">
-        <button className="primary" onClick={onOpen}>{has ? t.continueCase : t.mycase}</button>
+        <button className="primary wide" onClick={onOpen}>{has ? t.continueCase : t.mycase}</button>
         {/* The hint asks "are you a refugee, or helping one?" — so the helper
             needs an answer here, not only a link somebody may not have sent. */}
-        <button onClick={onHelper}>{t.helperBtn}</button>
-        <button className="ghost" onClick={dismiss}>{t.notNow}</button>
+        <button className="ghost sh-helper" onClick={onHelper}>{t.helperBtn}</button>
       </div>
     </div>
   );

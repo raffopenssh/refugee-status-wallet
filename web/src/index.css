@@ -455,15 +455,35 @@ button.ghost.danger-text:hover { background: var(--bad-soft); color: var(--bad);
 }
 
 .starthint {
-  display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  position: relative;
+  display: flex; gap: 16px 20px; align-items: center; justify-content: space-between; flex-wrap: wrap;
   background: linear-gradient(135deg, #f0f9f5 0%, #eef4ff 100%);
   border: 1px solid #d9ebe4; border-radius: var(--r-lg);
-  padding: 16px; margin-bottom: 14px; box-shadow: var(--sh-1);
+  padding: 16px 18px; margin-bottom: 14px; box-shadow: var(--sh-1);
 }
-.starthint .sh-body { flex: 1 1 240px; }
+.starthint .sh-body { flex: 1 1 260px; padding-inline-end: 28px; }
 .starthint .sh-body b { font-size: 15.5px; letter-spacing: -0.01em; }
-.starthint .sh-body p { margin: 5px 0 0; font-size: 13px; color: var(--fg-soft); line-height: 1.5; }
-.starthint .sh-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.starthint .sh-body p { margin: 5px 0 0; font-size: 13px; color: var(--fg-soft); line-height: 1.5; max-width: 68ch; }
+.starthint .sh-actions { display: flex; flex-direction: column; align-items: stretch; gap: 8px; flex: 0 0 auto; }
+.starthint .sh-actions .primary { white-space: nowrap; }
+/* second choice, not a second call to action */
+.starthint .sh-helper {
+  min-height: 0; padding: 4px 2px; font-size: 12.5px; font-weight: 500;
+  color: var(--muted); text-decoration: underline; text-underline-offset: 3px;
+}
+.starthint .sh-helper:hover { color: var(--accent-ink); background: transparent; }
+.starthint .sh-x {
+  position: absolute; top: 6px; inset-inline-end: 6px;
+  min-height: 0; padding: 6px; color: var(--faint); line-height: 0;
+}
+.starthint .sh-x:hover { color: var(--fg-soft); background: transparent; }
+
+@media (max-width: 640px) {
+  .starthint { padding: 15px 14px 14px; gap: 12px; }
+  .starthint .sh-body { flex: 1 1 100%; padding-inline-end: 26px; }
+  .starthint .sh-actions { width: 100%; align-items: center; gap: 6px; }
+  .starthint .sh-actions .primary { width: 100%; }
+}
 
 .appt {
   display: flex; gap: 10px; align-items: center; justify-content: space-between;

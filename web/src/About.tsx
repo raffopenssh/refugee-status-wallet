@@ -63,7 +63,8 @@ const DE: { title: string; lead: string; sections: Sec[] } = {
       p: ['Kostenlos, ohne Namen, ohne Papiere, auf jedem Handy — auch geliehen, auch offline.'],
       steps: [
         'Fall anlegen: Du wählst nur eine 6-stellige PIN. Du bekommst sofort eine anonyme Nummer (RS-XXXX-XXXX) und einen QR-Code. Foto vom QR-Code machen oder ausdrucken — QR-Code plus PIN öffnen deinen Fall später auf jedem Gerät.',
-        'Check-in: Bei jedem Ortswechsel Status wählen (frei, Aufnahme, Haft, abgeschoben, entlassen). Die Einrichtung schlägt die App anhand deiner GPS-Position selbst vor; du bestätigst nur. Fehlt der Ort, kannst du ihn selbst eintragen.',
+        'Check-in, immer wieder: Das ist der Schritt, der sich wiederholt. Bei jedem Ortswechsel — neues Lager, Verlegung, Entlassung, wieder Haft — checkst du erneut ein. Ein einzelner Check-in ist eine Notiz; eine Kette über Monate ist ein Beleg. Wähle deine Situation (frei, Aufnahme, Haft, abgeschoben, entlassen); die Einrichtung schlägt die App anhand deiner GPS-Position selbst vor, du bestätigst nur. Fehlt der Ort, kannst du ihn selbst eintragen.',
+        'Dein Standort: Er wird standardmäßig mitgeschickt, denn nur damit ist „ich war an diesem Tag hier“ später belegbar. Er ist nie öffentlich und ohne Freigabecode von dir für niemanden sichtbar — und du kannst ihn für jeden Check-in abschalten.',
         'Dokumente: Bescheide, Ladungen, Verfahrensanordnungen fotografieren. Sie liegen verschlüsselt auf dem Server, nur du kommst heran.',
         'Termine: Einvernahmen und Fristen eintragen, als Kalenderdatei exportieren, auf dem Fallblatt ausdrucken.',
         'Teilen: Für Beratungsstellen erzeugst du einen Freigabecode, der abläuft und den du jederzeit zurückziehen kannst. Du siehst, wer wann zugegriffen hat.',
@@ -137,7 +138,8 @@ const EN: { title: string; lead: string; sections: Sec[] } = {
       p: ['Free, no name, no papers, on any phone — borrowed phones and offline included.'],
       steps: [
         'Create a case: you only pick a 6-digit PIN. You immediately get an anonymous number (RS-XXXX-XXXX) and a QR code. Photograph or print the QR code — QR code plus PIN reopens your case on any device.',
-        'Check in: whenever you move, pick your situation (free, reception, detention, deported, released). The app works out the facility from your GPS position and you just confirm it. If the place is missing, you can add it yourself.',
+        'Check in, again and again: this is the one step that repeats. Every time you move — a new camp, a transfer, release, detention again — you check in once more. One check-in is a note; a chain of them over months is evidence. Pick your situation (free, reception, detention, deported, released); the app works out the facility from your GPS position and you just confirm it. If the place is missing, you can add it yourself.',
+        'Your location: it is attached by default, because “I was held here on this day” is only provable with it. It is never public and never visible to anyone without a share code from you — and you can switch it off for any check-in.',
         'Documents: photograph decisions, summonses and procedural orders. They are stored encrypted; only you can open them.',
         'Appointments: record interviews and deadlines, export them as a calendar file, print them on your case sheet.',
         'Sharing: for a counselling service you create a share code that expires and that you can revoke at any time. You can see who accessed your case and when.',

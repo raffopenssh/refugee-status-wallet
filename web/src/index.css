@@ -361,6 +361,12 @@ tr.detail-row td { background: var(--surface-2); padding: 14px; }
 }
 .tl-head { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; font-size: 13.5px; }
 .tl-ts, .tl-sub { color: var(--muted); font-size: 12px; }
+.hist-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
+.hist-head h3 { margin: 0; }
+.hist-chain { font-size: 12.5px; margin: 0 0 12px; }
+.hist-erase { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line-soft); justify-content: center; }
+button.ghost.danger-text { color: var(--bad); }
+button.ghost.danger-text:hover { background: var(--bad-soft); color: var(--bad); }
 
 /* --- cards / callouts --------------------------------------------------- */
 .add-case {
@@ -479,6 +485,123 @@ footer { color: var(--faint); font-size: 12px; margin-top: 36px; line-height: 1.
 .keep-actions { justify-content: center; flex-wrap: wrap; }
 .keep .linkrow { justify-content: center; }
 .nudge { margin-top: 10px; }
+
+/* --- deliberate on/off control (GPS opt-out) ---------------------------- */
+.toggle {
+  display: flex; align-items: center; gap: 14px; width: 100%; max-width: 100%; margin-top: 14px;
+  padding: 12px 14px; min-height: 60px; text-align: start; white-space: normal;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md);
+  font: inherit; color: inherit; cursor: pointer;
+  transition: border-color 0.15s var(--ease), background 0.15s var(--ease);
+}
+.toggle.on { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 4%, var(--surface)); }
+.toggle:focus-visible { box-shadow: var(--ring); outline: none; }
+.tg-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tg-label { font-weight: 600; font-size: 14.5px; }
+.tg-sub { font-size: 12.5px; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.tg-track {
+  flex: none; width: 50px; height: 30px; border-radius: 999px; background: #cbd5e1;
+  position: relative; transition: background 0.18s var(--ease);
+}
+.toggle.on .tg-track { background: var(--accent); }
+.tg-knob {
+  position: absolute; top: 3px; inset-inline-start: 3px; width: 24px; height: 24px;
+  border-radius: 50%; background: #fff; box-shadow: var(--sh-1);
+  transition: transform 0.18s var(--ease);
+}
+.toggle.on .tg-knob { transform: translateX(20px); }
+[dir="rtl"] .toggle.on .tg-knob { transform: translateX(-20px); }
+.gps-why { margin-top: 6px; }
+
+/* --- first-run walkthrough --------------------------------------------- */
+.how {
+  border: 1px solid var(--line-soft); border-radius: var(--r-lg);
+  background: var(--surface-2); padding: 14px; margin: 12px 0 16px;
+}
+.how-head { font-size: 14.5px; margin-bottom: 8px; }
+.how-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.how-steps li { display: flex; gap: 12px; align-items: flex-start; font-size: 13.5px; }
+.how-steps li > span:last-child { display: flex; flex-direction: column; gap: 3px; }
+.how-n {
+  flex: none; width: 26px; height: 26px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--surface); border: 1px solid var(--line);
+  font-size: 13px; font-weight: 700; color: var(--muted);
+}
+.how-steps li.rep .how-n { background: var(--accent); border-color: var(--accent); color: #fff; }
+.how-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.how-b { color: var(--muted); line-height: 1.5; }
+.rep-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent);
+}
+.rep-chip svg { flex: none; }
+.how-again { margin-top: 12px; }
+.how > button { margin-top: 6px; }
+
+/* --- check-in receipt --------------------------------------------------- */
+/* The confirmation has to be an object that arrives, not a line of green text:
+   people were re-tapping "check in" because nothing visibly happened. */
+.receipt {
+  display: flex; gap: 14px; align-items: flex-start; position: relative;
+  margin-top: 14px; padding: 14px 40px 14px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  animation: rc-in 0.34s var(--ease) both;
+}
+.receipt.queued {
+  border-color: #f0d9a8;
+  background: linear-gradient(180deg, #fffdf6 0%, var(--surface) 70%);
+}
+[dir="rtl"] .receipt { padding: 14px 14px 14px 40px; }
+@keyframes rc-in {
+  from { opacity: 0; transform: translateY(-8px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+.rc-mark { flex: none; color: var(--accent); line-height: 0; }
+.receipt.queued .rc-mark { color: #b4791b; }
+.rc-ring {
+  stroke-dasharray: 120; stroke-dashoffset: 120;
+  animation: rc-draw 0.5s var(--ease) 0.05s forwards;
+  opacity: 0.35;
+}
+.rc-tick {
+  stroke-dasharray: 34; stroke-dashoffset: 34;
+  animation: rc-draw 0.32s var(--ease) 0.34s forwards;
+}
+@keyframes rc-draw { to { stroke-dashoffset: 0; } }
+.rc-body { flex: 1 1 auto; min-width: 0; }
+.rc-title { font-weight: 650; font-size: 15px; letter-spacing: -0.01em; }
+.rc-facts { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 6px; }
+.rc-sub { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rc-next { font-size: 12.5px; color: var(--fg-soft); margin-top: 8px; line-height: 1.5; }
+.rc-x {
+  position: absolute; top: 8px; inset-inline-end: 8px;
+  width: 32px; min-height: 32px; height: 32px; padding: 0; border: 0; background: none;
+  color: var(--muted); border-radius: var(--r-full);
+}
+.rc-x:hover { background: rgba(15, 23, 42, 0.06); }
+/* The check-in button says what it is doing while it does it. */
+button.busy { position: relative; color: transparent; }
+button.busy::after {
+  content: ''; position: absolute; inset: 0; margin: auto;
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 2.2px solid rgba(255, 255, 255, 0.4); border-top-color: #fff;
+  animation: rc-spin 0.7s linear infinite;
+}
+@keyframes rc-spin { to { transform: rotate(360deg); } }
+
+/* the entry that was just created, so the eye finds it in the list */
+.tl-new { animation: rc-in 0.4s var(--ease) both; }
+.tl-new .tl-head b { color: var(--accent); }
+.new-chip { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .receipt, .tl-new { animation: none; }
+  .rc-ring, .rc-tick { animation: none; stroke-dashoffset: 0; }
+  button.busy::after { animation: none; }
+}
 
 .alt-path {
   display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap;
@@ -662,7 +785,7 @@ footer { color: var(--faint); font-size: 12px; margin-top: 36px; line-height: 1.
 }
 
 @media print {
-  header, nav, footer, .alpha, .starthint, .keep-actions, .keypanel .btnrow { display: none !important; }
+  header, nav, footer, .alpha, .starthint, .keep-actions, .how, .toggle, .gps-why, .keypanel .btnrow { display: none !important; }
   .card { box-shadow: none; border-color: #ccc; }
 }
 

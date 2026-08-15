@@ -51,6 +51,20 @@ type Keys =
   | 'centerAdded' | 'centerProposed' | 'centerProposedHint' | 'centerConfirmBtn' | 'centerConfirmed'
   | 'centerNeedGps' | 'centerNotThere' | 'ck_reception' | 'ck_detention' | 'ck_federal_care'
   | 'ck_private' | 'ck_other' | 'about' | 'nearbyM' | 'centerSearch'
+  // saving files to the phone (gallery/downloads) vs. sharing them onwards
+  | 'saveToGallery' | 'saveToPhotos' | 'shareFile' | 'savedToDownloads'
+  | 'savedToDevice' | 'savedShared' | 'saveFailed' | 'cardCaption' | 'cardNote'
+  | 'proofCardNote'
+  // GPS toggle
+  | 'gpsTitle' | 'gpsOn' | 'gpsOff' | 'gpsWhy' | 'gpsOffWarn'
+  // first-run walkthrough
+  | 'howTitle' | 'how1T' | 'how1B' | 'how2T' | 'how2B' | 'how3T' | 'how3B'
+  | 'howAgain' | 'howDone' | 'howEveryTime' | 'sentAgain' | 'checkinNth'
+  // check-in receipt + always-open history
+  | 'checkinSending' | 'rcSaved' | 'rcQueued' | 'rcQueuedHint' | 'rcNext'
+  | 'rcWithGps' | 'rcNoGps' | 'justNow' | 'histEmpty' | 'refresh'
+  | 'ev_registered' | 'ev_document' | 'ev_appointment' | 'ev_consent'
+  | 'ev_erased' | 'ev_center_proposed'
 
 const en: Record<Keys, string> = {
   title: 'refugeestatus.eu', tagline: 'Anonymous, tamper-evident tracking of refugee whereabouts. Nobody sees your details without your permission.',
@@ -129,7 +143,7 @@ const en: Record<Keys, string> = {
   createBtn: 'Create my case', pinPick: 'Choose a 6-digit PIN you will remember',
   pinSuggest: 'Suggest a PIN for me',
   keepSafeTitle: 'This is your key. Keep it.',
-  keepStep1: '1. Take a screenshot or photo of this QR code now — or print it.',
+  keepStep1: '1. Save the QR code to your phone now — one tap on the button below, or a screenshot.',
   keepStep2: '2. Remember your PIN. Do not write it next to the QR code.',
   keepStep3: '3. QR code (or link) + PIN opens your case on any phone, anywhere.',
   savedBtn: 'I saved it — open my case', notSavedWarn: 'You have not saved your QR code yet. Without it you cannot open this case on another phone.',
@@ -198,6 +212,38 @@ const en: Record<Keys, string> = {
   ck_federal_care: 'Federal or state care facility', ck_private: 'Private quarters, hotel, hostel',
   ck_other: 'Something else',
   about: 'About', nearbyM: 'nearby', centerSearch: 'Search facility',
+  saveToGallery: 'Save to my phone', saveToPhotos: 'Save to Photos',
+  shareFile: 'Send to someone', savedToDownloads: 'Saved to your Downloads folder — it is in your Files and Gallery app.',
+  savedToDevice: 'Saved to this device.', savedShared: 'Saved.',
+  saveFailed: 'Could not save. Take a screenshot instead.',
+  cardCaption: 'Your key back into your case. Scan it and enter your PIN.',
+  cardNote: 'Your PIN is not on this picture. Keep it in your head.',
+  proofCardNote: 'Signed status proof. Anyone can check it, also without internet.',
+  gpsTitle: 'Attach my location',
+  gpsOn: 'On — your exact position is saved in your case',
+  gpsOff: 'Off — no position is saved with this check-in',
+  gpsWhy: 'Your position is only ever visible to you and to people you give a share code to. It is never in the public table. It is what makes “I was held here on this day” provable later.',
+  gpsOffWarn: 'Without a position your check-in still counts, but it cannot prove where you were.',
+  howTitle: 'How this works',
+  how1T: 'Your case exists', how1B: 'Anonymous, free, no name. Your QR code and PIN are the way back in.',
+  how2T: 'Check in', how2B: 'Say where you are now. New camp, moved to another centre, released, detained again — check in each time.',
+  how3T: 'Use it', how3B: 'Show a signed proof, add appointments and papers, or give a lawyer a share code.',
+  howEveryTime: 'every time you move',
+  howAgain: 'This step repeats. Every move is one more line nobody can change later.',
+  howDone: 'Got it',
+  sentAgain: 'Saved. Check in again whenever you move somewhere else.',
+  checkinNth: 'check-ins so far',
+  checkinSending: 'Checking in…',
+  rcSaved: 'Checked in. It is in your history now.',
+  rcQueued: 'Checked in offline. It is saved on this phone.',
+  rcQueuedHint: 'It will be sent by itself as soon as you have internet. You do not have to do it again.',
+  rcNext: 'Nothing else to do. Check in again when you move somewhere else.',
+  rcWithGps: 'with your location', rcNoGps: 'without location',
+  justNow: 'just now',
+  histEmpty: 'Nothing here yet. Your first check-in will appear here.',
+  refresh: 'Refresh',
+  ev_registered: 'Case created', ev_document: 'Document', ev_appointment: 'Appointment',
+  ev_consent: 'Share code', ev_erased: 'Private data erased', ev_center_proposed: 'Facility proposed',
 };
 
 const de: Record<Keys, string> = {
@@ -281,7 +327,7 @@ const deExtra: Partial<Record<Keys, string>> = {
   createBtn: 'Meinen Fall anlegen', pinPick: 'Wähle eine 6-stellige PIN, die du dir merken kannst',
   pinSuggest: 'PIN vorschlagen',
   keepSafeTitle: 'Das ist dein Schlüssel. Gut aufbewahren.',
-  keepStep1: '1. Mach jetzt einen Screenshot oder ein Foto von diesem QR-Code — oder drucke ihn aus.',
+  keepStep1: '1. Speichere den QR-Code jetzt auf deinem Handy — tippe einmal auf den Button unten oder mach einen Screenshot.',
   keepStep2: '2. Merke dir deine PIN. Schreibe sie nicht neben den QR-Code.',
   keepStep3: '3. QR-Code (oder Link) + PIN öffnet deinen Fall auf jedem Handy.',
   savedBtn: 'Gespeichert — Fall öffnen',
@@ -328,6 +374,39 @@ const deExtra: Partial<Record<Keys, string>> = {
   famChildHint: 'Dieser Fall gehört dem Kind, nicht dir. Alles, was du dafür tust, wird als von einer Aufsichtsperson getan festgehalten.',
   famCheckinFor: 'Situation eintragen für',
   famSafety: 'Niemand kann dich ohne deinen Code hinzufügen, niemand kann dich am Verlassen hindern, und niemand in der Familie kann deine Notizen, deinen Ort oder deine Dokumente lesen.',
+  saveToGallery: 'Auf meinem Handy speichern', saveToPhotos: 'In Fotos speichern',
+  shareFile: 'An jemanden senden',
+  savedToDownloads: 'Im Ordner „Downloads“ gespeichert — zu finden in Dateien und in der Galerie.',
+  savedToDevice: 'Auf diesem Gerät gespeichert.', savedShared: 'Gespeichert.',
+  saveFailed: 'Konnte nicht gespeichert werden. Mach stattdessen einen Screenshot.',
+  cardCaption: 'Dein Schlüssel zurück in deinen Fall. Scannen und PIN eingeben.',
+  cardNote: 'Deine PIN steht nicht auf diesem Bild. Behalte sie im Kopf.',
+  proofCardNote: 'Signierter Statusnachweis. Jede Stelle kann ihn prüfen, auch ohne Internet.',
+  gpsTitle: 'Meinen Ort anhängen',
+  gpsOn: 'An — deine genaue Position wird in deinem Fall gespeichert',
+  gpsOff: 'Aus — zu diesem Check-in wird kein Ort gespeichert',
+  gpsWhy: 'Deinen Ort sehen nur du und die Personen, denen du einen Freigabecode gibst. Er steht nie in der öffentlichen Tabelle. Er ist das, was „ich war an diesem Tag hier“ später beweisbar macht.',
+  gpsOffWarn: 'Ohne Ort zählt dein Check-in trotzdem, kann aber nicht belegen, wo du warst.',
+  howTitle: 'So funktioniert das',
+  how1T: 'Dein Fall besteht', how1B: 'Anonym, kostenlos, ohne Namen. QR-Code und PIN sind der Weg zurück hinein.',
+  how2T: 'Einchecken', how2B: 'Sag, wo du jetzt bist. Neues Lager, verlegt, entlassen, wieder in Haft — check jedes Mal ein.',
+  how3T: 'Nutzen', how3B: 'Signierten Nachweis zeigen, Termine und Schreiben ablegen, einer Anwältin einen Freigabecode geben.',
+  howEveryTime: 'jedes Mal, wenn du dich bewegst',
+  howAgain: 'Dieser Schritt wiederholt sich. Jeder Ortswechsel ist eine weitere Zeile, die später niemand mehr ändern kann.',
+  howDone: 'Verstanden',
+  sentAgain: 'Gespeichert. Check wieder ein, sobald du woanders bist.',
+  checkinNth: 'Check-ins bisher',
+  checkinSending: 'Wird eingecheckt…',
+  rcSaved: 'Eingecheckt. Steht jetzt in deinem Verlauf.',
+  rcQueued: 'Offline eingecheckt. Auf diesem Handy gespeichert.',
+  rcQueuedHint: 'Es wird von selbst gesendet, sobald du Internet hast. Du musst nichts wiederholen.',
+  rcNext: 'Mehr ist nicht zu tun. Check wieder ein, wenn du woanders bist.',
+  rcWithGps: 'mit deinem Ort', rcNoGps: 'ohne Ort',
+  justNow: 'gerade eben',
+  histEmpty: 'Noch nichts. Dein erster Check-in erscheint hier.',
+  refresh: 'Aktualisieren',
+  ev_registered: 'Fall angelegt', ev_document: 'Dokument', ev_appointment: 'Termin',
+  ev_consent: 'Freigabecode', ev_erased: 'Private Daten gelöscht', ev_center_proposed: 'Einrichtung vorgeschlagen',
 };
 Object.assign(de, deExtra);
 
@@ -457,7 +536,7 @@ const arExtra: Partial<Record<Keys, string>> = {
   createBtn: 'إنشاء ملفي', pinPick: 'اختر رمزاً سرياً من 6 أرقام تتذكره',
   pinSuggest: 'اقترح لي رمزاً سرياً',
   keepSafeTitle: 'هذا هو مفتاحك. احتفظ به.',
-  keepStep1: '1. التقط صورة للشاشة أو صورة لرمز QR الآن — أو اطبعه.',
+  keepStep1: '1. احفظ رمز QR على هاتفك الآن — اضغط مرة واحدة على الزر أدناه، أو التقط لقطة شاشة.',
   keepStep2: '2. تذكّر رمزك السري. لا تكتبه بجانب رمز QR.',
   keepStep3: '3. رمز QR (أو الرابط) + الرمز السري يفتحان ملفك على أي هاتف وفي أي مكان.',
   savedBtn: 'حفظته — افتح ملفي', notSavedWarn: 'لم تحفظ رمز QR بعد. بدونه لا يمكنك فتح هذا الملف على هاتف آخر.',
@@ -482,7 +561,7 @@ const faExtra: Partial<Record<Keys, string>> = {
   createBtn: 'ساختن پرونده من', pinPick: 'یک رمز ۶ رقمی انتخاب کنید که به یاد بسپارید',
   pinSuggest: 'یک رمز برایم پیشنهاد بده',
   keepSafeTitle: 'این کلید شماست. آن را نگه دارید.',
-  keepStep1: '1. همین حالا از این کد QR اسکرین‌شات یا عکس بگیرید — یا آن را چاپ کنید.',
+  keepStep1: '1. همین حالا کد QR را در گوشی‌ات ذخیره کن — یک بار روی دکمه زیر بزن، یا اسکرین‌شات بگیر.',
   keepStep2: '2. رمز خود را به خاطر بسپارید. آن را کنار کد QR ننویسید.',
   keepStep3: '3. کد QR (یا لینک) + رمز، پرونده شما را روی هر گوشی و در هر جا باز می‌کند.',
   savedBtn: 'ذخیره کردم — پرونده‌ام را باز کن', notSavedWarn: 'هنوز کد QR خود را ذخیره نکرده‌اید. بدون آن نمی‌توانید این پرونده را روی گوشی دیگری باز کنید.',
@@ -507,7 +586,7 @@ const frExtra: Partial<Record<Keys, string>> = {
   createBtn: 'Créer mon dossier', pinPick: 'Choisissez un code à 6 chiffres dont vous vous souviendrez',
   pinSuggest: 'Proposez-moi un code',
   keepSafeTitle: 'C’est votre clé. Gardez-la.',
-  keepStep1: '1. Faites maintenant une capture d’écran ou une photo de ce QR code — ou imprimez-le.',
+  keepStep1: '1. Enregistre le code QR sur ton téléphone maintenant — appuie une fois sur le bouton ci-dessous ou fais une capture d’écran.',
   keepStep2: '2. Retenez votre code. Ne l’écrivez pas à côté du QR code.',
   keepStep3: '3. QR code (ou lien) + code ouvre votre dossier sur n’importe quel téléphone, partout.',
   savedBtn: 'C’est enregistré — ouvrir mon dossier', notSavedWarn: 'Vous n’avez pas encore enregistré votre QR code. Sans lui, vous ne pouvez pas ouvrir ce dossier sur un autre téléphone.',
@@ -532,7 +611,7 @@ const ukExtra: Partial<Record<Keys, string>> = {
   createBtn: 'Створити мою справу', pinPick: 'Оберіть 6-значний PIN, який запам’ятаєте',
   pinSuggest: 'Запропонуйте мені PIN',
   keepSafeTitle: 'Це ваш ключ. Збережіть його.',
-  keepStep1: '1. Зробіть зараз знімок екрана або фото цього QR-коду — або роздрукуйте його.',
+  keepStep1: '1. Збережи QR-код на своєму телефоні зараз — натисни один раз кнопку нижче або зроби знімок екрана.',
   keepStep2: '2. Запам’ятайте свій PIN. Не пишіть його поруч із QR-кодом.',
   keepStep3: '3. QR-код (або посилання) + PIN відкриють вашу справу на будь-якому телефоні, будь-де.',
   savedBtn: 'Я зберіг — відкрити мою справу', notSavedWarn: 'Ви ще не зберегли свій QR-код. Без нього ви не зможете відкрити цю справу на іншому телефоні.',
@@ -983,6 +1062,324 @@ Object.assign(uk, {
   ck_federal_care: 'Федеральний або земельний центр опіки', ck_private: 'Приватне житло, готель, хостел',
   ck_other: 'Щось інше',
   about: 'Про застосунок', nearbyM: 'поруч', centerSearch: 'Пошук закладу',
+} satisfies Partial<Record<Keys, string>>);
+
+// Save/GPS/walkthrough strings added with the save-to-gallery + repeatable
+// check-in work; kept as one block per language for easy review.
+Object.assign(ar, {
+  saveToGallery: 'حفظ على هاتفي',
+  saveToPhotos: 'حفظ في الصور',
+  shareFile: 'إرسال إلى شخص',
+  savedToDownloads: 'تم الحفظ في مجلد التنزيلات. ستجده في تطبيقي الملفات والمعرض.',
+  savedToDevice: 'تم الحفظ على هذا الجهاز.',
+  savedShared: 'تم الحفظ.',
+  saveFailed: 'تعذر الحفظ. خذ لقطة للشاشة بدلاً من ذلك.',
+  cardCaption: 'هذا مفتاح العودة إلى ملفك. امسحه ضوئيًا وأدخل رقمك السري.',
+  cardNote: 'رقمك السري غير موجود في هذه الصورة. احفظه في ذهنك.',
+  proofCardNote: 'إثبات موقّع لحالتك. يمكن لأي شخص التحقق منه، حتى بدون إنترنت.',
+  gpsTitle: 'إرفاق موقعي',
+  gpsOn: 'مفعّل — يُحفظ موقعك الدقيق في ملفك',
+  gpsOff: 'متوقف — لا يُحفظ موقع مع هذا التسجيل',
+  gpsWhy: 'لا يرى موقعك إلا أنت ومن تعطيه رمز مشاركة. لا يظهر أبدًا في السجل العام. بفضله يمكنك لاحقًا إثبات: «كنت محتجزًا هنا في هذا اليوم».',
+  gpsOffWarn: 'بدون موقع، يبقى تسجيلك صالحًا، لكنه لا يثبت أين كنت.',
+  howTitle: 'كيف يعمل هذا',
+  how1T: 'ملفك موجود',
+  how1B: 'مجهول، مجاني، بلا اسم. رمز QR ورقمك السري هما طريق العودة إليه.',
+  how2T: 'سجّل موقعك',
+  how2B: 'اذكر أين أنت الآن. مخيم جديد، انتقال إلى مركز آخر، إفراج، أو احتجاز من جديد — سجّل موقعك كل مرة.',
+  how3T: 'استخدمه',
+  how3B: 'أظهر إثباتًا موقّعًا، وأضف المواعيد والأوراق، أو أعطِ محاميًا رمز مشاركة.',
+  howEveryTime: 'كلما غيّرت مكانك',
+  howAgain: 'تتكرر هذه الخطوة. كل انتقال يضيف سطرًا لا يستطيع أحد تغييره لاحقًا.',
+  howDone: 'فهمت',
+  sentAgain: 'تم الحفظ. سجّل موقعك من جديد كلما انتقلت إلى مكان آخر.',
+  checkinNth: 'مرات تسجيل الموقع حتى الآن'
+} satisfies Partial<Record<Keys, string>>);
+
+Object.assign(fa, {
+  saveToGallery: 'ذخیره در گوشی من',
+  saveToPhotos: 'ذخیره در عکس‌ها',
+  shareFile: 'فرستادن برای یک نفر',
+  savedToDownloads: 'در پوشه دانلودها ذخیره شد. در برنامه فایل‌ها و گالری پیدایش می‌کنی.',
+  savedToDevice: 'در این دستگاه ذخیره شد.',
+  savedShared: 'ذخیره شد.',
+  saveFailed: 'ذخیره نشد. به‌جایش از صفحه عکس بگیر.',
+  cardCaption: 'این کلید ورود دوباره به پرونده توست. آن را اسکن کن و پینت را وارد کن.',
+  cardNote: 'پینت در این عکس نیست. آن را به خاطر بسپار.',
+  proofCardNote: 'مدرک امضاشده وضعیت. همه می‌توانند آن را حتی بدون اینترنت بررسی کنند.',
+  gpsTitle: 'افزودن مکان من',
+  gpsOn: 'روشن — مکان دقیق تو در پرونده‌ات ذخیره می‌شود',
+  gpsOff: 'خاموش — هیچ مکانی با این ثبت ذخیره نمی‌شود',
+  gpsWhy: 'فقط تو و کسانی که کد اشتراک را به آن‌ها می‌دهی می‌توانند مکانت را ببینند. مکانت هیچ‌وقت در فهرست عمومی نیست. با آن بعداً می‌توانی ثابت کنی: «در این روز من را اینجا نگه داشتند.»',
+  gpsOffWarn: 'بدون مکان، ثبت تو هنوز حساب می‌شود، اما ثابت نمی‌کند کجا بودی.',
+  howTitle: 'این چطور کار می‌کند',
+  how1T: 'پرونده تو ساخته شده',
+  how1B: 'ناشناس، رایگان، بدون نام. کد QR و پین راه ورود دوباره تو هستند.',
+  how2T: 'مکانت را ثبت کن',
+  how2B: 'بگو الان کجا هستی. اردوگاه جدید، انتقال به مرکز دیگر، آزادی یا بازداشت دوباره — هر بار مکانت را ثبت کن.',
+  how3T: 'از آن استفاده کن',
+  how3B: 'مدرک امضاشده نشان بده، قرارها و برگه‌ها را اضافه کن، یا به یک وکیل کد اشتراک بده.',
+  howEveryTime: 'هر بار که جابه‌جا می‌شوی',
+  howAgain: 'این مرحله تکرار می‌شود. هر جابه‌جایی یک خط تازه است که بعداً هیچ‌کس نمی‌تواند تغییرش دهد.',
+  howDone: 'فهمیدم',
+  sentAgain: 'ذخیره شد. هر وقت به جای دیگری رفتی، دوباره مکانت را ثبت کن.',
+  checkinNth: 'ثبت‌های مکان تا اینجا'
+} satisfies Partial<Record<Keys, string>>);
+
+Object.assign(fr, {
+  saveToGallery: 'Enregistrer sur mon téléphone',
+  saveToPhotos: 'Enregistrer dans Photos',
+  shareFile: 'Envoyer à quelqu’un',
+  savedToDownloads: 'Enregistré dans ton dossier Téléchargements. Tu le trouveras dans les applis Fichiers et Galerie.',
+  savedToDevice: 'Enregistré sur cet appareil.',
+  savedShared: 'Enregistré.',
+  saveFailed: 'Impossible d’enregistrer. Fais plutôt une capture d’écran.',
+  cardCaption: 'C’est la clé pour revenir à ton dossier. Scanne-la et entre ton code PIN.',
+  cardNote: 'Ton code PIN n’est pas sur cette image. Garde-le en tête.',
+  proofCardNote: 'Preuve signée de ta situation. Tout le monde peut la vérifier, même sans internet.',
+  gpsTitle: 'Ajouter ma position',
+  gpsOn: 'Activé — ta position exacte est enregistrée dans ton dossier',
+  gpsOff: 'Désactivé — aucune position n’est enregistrée cette fois',
+  gpsWhy: 'Seuls toi et les personnes qui ont ton code de partage peuvent voir ta position. Elle n’apparaît jamais dans la liste publique. Elle permet de prouver plus tard : « On m’a retenu ici ce jour-là. »',
+  gpsOffWarn: 'Sans position, ton enregistrement compte quand même, mais il ne prouve pas où tu étais.',
+  howTitle: 'Comment ça marche',
+  how1T: 'Ton dossier existe',
+  how1B: 'Anonyme, gratuit, sans nom. Ton code QR et ton code PIN permettent d’y revenir.',
+  how2T: 'Enregistre ta position',
+  how2B: 'Dis où tu es maintenant. Nouveau camp, autre centre, libération ou nouvelle détention — enregistre ta position chaque fois.',
+  how3T: 'Utilise ton dossier',
+  how3B: 'Montre une preuve signée, ajoute des rendez-vous et des papiers, ou donne un code de partage à un avocat.',
+  howEveryTime: 'chaque fois que tu changes de lieu',
+  howAgain: 'Cette étape se répète. Chaque déplacement ajoute une ligne que personne ne pourra modifier plus tard.',
+  howDone: 'Compris',
+  sentAgain: 'Enregistré. Enregistre encore ta position chaque fois que tu vas ailleurs.',
+  checkinNth: 'positions enregistrées jusqu’ici'
+} satisfies Partial<Record<Keys, string>>);
+
+Object.assign(uk, {
+  saveToGallery: 'Зберегти на мій телефон',
+  saveToPhotos: 'Зберегти у Фото',
+  shareFile: 'Надіслати комусь',
+  savedToDownloads: 'Збережено в папці Завантаження. Файл є в застосунках Файли та Галерея.',
+  savedToDevice: 'Збережено на цьому пристрої.',
+  savedShared: 'Збережено.',
+  saveFailed: 'Не вдалося зберегти. Зроби знімок екрана.',
+  cardCaption: 'Це ключ до твоєї справи. Відскануй його та введи свій PIN-код.',
+  cardNote: 'Твого PIN-коду немає на цьому зображенні. Запам’ятай його.',
+  proofCardNote: 'Підписане підтвердження статусу. Його може перевірити будь-хто, навіть без інтернету.',
+  gpsTitle: 'Додати моє місце',
+  gpsOn: 'Увімкнено — твоє точне місце зберігається у твоїй справі',
+  gpsOff: 'Вимкнено — цього разу місце не зберігається',
+  gpsWhy: 'Твоє місце бачиш лише ти й люди, яким ти даєш код доступу. Його ніколи немає у відкритому списку. Воно дає змогу пізніше довести: «Мене тримали тут у цей день».',
+  gpsOffWarn: 'Без місця твій запис усе одно зараховується, але не доводить, де ти був.',
+  howTitle: 'Як це працює',
+  how1T: 'Твоя справа існує',
+  how1B: 'Анонімно, безкоштовно, без імені. QR-код і PIN-код повернуть тебе до справи.',
+  how2T: 'Запиши, де ти',
+  how2B: 'Вкажи, де ти зараз. Новий табір, переїзд до іншого центру, звільнення чи повторне затримання — роби запис щоразу.',
+  how3T: 'Використовуй справу',
+  how3B: 'Покажи підписане підтвердження, додай зустрічі й документи або дай адвокату код доступу.',
+  howEveryTime: 'щоразу, коли змінюєш місце',
+  howAgain: 'Цей крок повторюється. Кожен переїзд додає рядок, який потім ніхто не зможе змінити.',
+  howDone: 'Зрозуміло',
+  sentAgain: 'Збережено. Зроби новий запис, коли перейдеш в інше місце.',
+  checkinNth: 'записів місця досі'
+} satisfies Partial<Record<Keys, string>>);
+
+Object.assign(so, {
+  keepStep1: '1. Hadda ku kaydi koodhka QR-ka taleefankaaga — hal mar taabo badhanka hoose, ama sawir shaashadda ka qaad.',
+  saveToGallery: 'Ku kaydi taleefankayga',
+  saveToPhotos: 'Ku kaydi Sawirrada',
+  shareFile: 'U dir qof',
+  savedToDownloads: 'Waxaa lagu kaydiyey galka Soo dejimaha. Wuxuu ku jiraa abka Faylasha iyo Sawirrada.',
+  savedToDevice: 'Waxaa lagu kaydiyey qalabkan.',
+  savedShared: 'Waa la kaydiyey.',
+  saveFailed: 'Lama kaydin karin. Sawir shaashadda ka qaad.',
+  cardCaption: 'Kani waa furaha aad dib ugu geli karto kiiskaaga. Iskaan garee oo geli PIN-kaaga.',
+  cardNote: 'PIN-kaagu kuma qorna sawirkan. Maskaxda ku hay.',
+  proofCardNote: 'Caddeyn xaalad oo saxeexan. Qof walba wuu hubin karaa, xitaa internet la’aan.',
+  gpsTitle: 'Ku dar meesha aan joogo',
+  gpsOn: 'Shidan — meeshaada saxda ah waxaa lagu kaydiyaa kiiskaaga',
+  gpsOff: 'Damsan — meel laguma kaydiyo diiwaankan',
+  gpsWhy: 'Meeshaada waxaa arki kara keliya adiga iyo dadka aad siiso kood wadaagis. Marna kuma jirto liiska dadweynaha. Waxay kuu oggolaanaysaa inaad dambe caddeyso: “Maalintan halkan ayaa la igu hayey.”',
+  gpsOffWarn: 'Meel la’aan, diiwaankaagu weli wuu shaqaynayaa, laakiin ma caddeyn karo meeshaad joogtay.',
+  howTitle: 'Sida ay tani u shaqayso',
+  how1T: 'Kiiskaagu wuu jiraa',
+  how1B: 'Qarsoodi, bilaash, magac la’aan. Koodhka QR iyo PIN-kaagu waa jidka aad dib ugu geli karto.',
+  how2T: 'Diiwaangeli meeshaada',
+  how2B: 'Sheeg meesha aad hadda joogto. Xero cusub, xarun kale, sii dayn ama mar kale lagu xiro — mar kasta diiwaangeli meeshaada.',
+  how3T: 'Isticmaal',
+  how3B: 'Tus caddeyn saxeexan, ku dar ballamo iyo waraaqo, ama qareen sii kood wadaagis.',
+  howEveryTime: 'mar kasta oo aad guurto',
+  howAgain: 'Tallaabadan way soo noqnoqotaa. Guuritaan kasta waa sadar kale oo aan cidina mar dambe beddeli karin.',
+  howDone: 'Waan fahmay',
+  sentAgain: 'Waa la kaydiyey. Mar kale diiwaangeli meeshaada markaad meel kale u guurto.',
+  checkinNth: 'diiwaannada meesha ilaa hadda'
+} satisfies Partial<Record<Keys, string>>);
+
+Object.assign(ps, {
+  keepStep1: '1. همدا اوس د QR کوډ په خپل تلیفون کې خوندي کړه — لاندې تڼۍ یو ځل کېکاږه، یا د سکرین عکس واخله.',
+  saveToGallery: 'زما په ټیلیفون کې خوندي کړه',
+  saveToPhotos: 'په انځورونو کې خوندي کړه',
+  shareFile: 'یو چا ته یې ولېږه',
+  savedToDownloads: 'ستا د ډاونلوډونو په پوښۍ کې خوندي شو. د فایلونو او ګالري په اپونو کې شته.',
+  savedToDevice: 'په دې وسیله کې خوندي شو.',
+  savedShared: 'خوندي شو.',
+  saveFailed: 'خوندي نه شو. پر ځای یې د سکرین عکس واخله.',
+  cardCaption: 'دا ستا دوسیې ته د بېرته ننوتلو کیلي ده. سکن یې کړه او خپل پین دننه کړه.',
+  cardNote: 'ستا پین په دې انځور کې نشته. په یاد یې وساته.',
+  proofCardNote: 'د حالت لاسلیک شوی ثبوت. هر څوک یې ان له انټرنېټ پرته هم کتلای شي.',
+  gpsTitle: 'زما ځای ورسره نښلول',
+  gpsOn: 'چالان — ستا کره ځای ستا په دوسیه کې خوندي کېږي',
+  gpsOff: 'بند — له دې ثبت سره هېڅ ځای نه خوندي کېږي',
+  gpsWhy: 'ستا ځای یوازې ته او هغه خلک لیدلای شي چې د شریکولو کوډ ورکوې. دا هېڅکله په عامه لېست کې نه وي. په دې سره وروسته ثابتولای شې: «زه په دې ورځ دلته ساتل کېدم.»',
+  gpsOffWarn: 'له ځای پرته ستا ثبت بیا هم حسابېږي، خو دا نه شي ثابتولای چې چېرته وې.',
+  howTitle: 'دا څنګه کار کوي',
+  how1T: 'ستا دوسیه شته',
+  how1B: 'پټه، وړیا او بې نومه ده. ستا QR کوډ او پین بېرته د ننوتلو لاره ده.',
+  how2T: 'خپل ځای ثبت کړه',
+  how2B: 'ووایه چې اوس چېرته یې. نوی کمپ، بل مرکز ته لېږد، خوشې کېدل یا بیا نیول کېدل — هر ځل خپل ځای ثبت کړه.',
+  how3T: 'ګټه ترې واخله',
+  how3B: 'لاسلیک شوی ثبوت وښیه، وختونه او اسناد ورزیات کړه، یا وکیل ته د شریکولو کوډ ورکړه.',
+  howEveryTime: 'هر ځل چې ځای بدلوې',
+  howAgain: 'دا ګام بیا بیا کېږي. د ځای هر بدلون یوه بله کرښه ده چې وروسته یې هېڅوک نه شي بدلولای.',
+  howDone: 'پوه شوم',
+  sentAgain: 'خوندي شو. هر ځل چې بل ځای ته ځې، خپل ځای بیا ثبت کړه.',
+  checkinNth: 'تر اوسه د ځای ثبتونه'
+} satisfies Partial<Record<Keys, string>>);
+
+// Check-in receipt + history strings.
+Object.assign(ar, {
+  checkinSending: 'جارٍ تسجيل وجودك…',
+  rcSaved: 'تم تسجيل وجودك. وهو الآن في سجلك.',
+  rcQueued: 'تم تسجيل وجودك دون إنترنت. تم حفظه على هذا الهاتف.',
+  rcQueuedHint: 'سيتم إرساله تلقائيًا عند توفر الإنترنت. لا حاجة إلى فعل ذلك مرة أخرى.',
+  rcNext: 'لا شيء آخر عليك فعله. سجّل وجودك مرة أخرى عندما تنتقل إلى مكان آخر.',
+  rcWithGps: 'مع موقعك',
+  rcNoGps: 'دون موقعك',
+  justNow: 'الآن',
+  histEmpty: 'لا يوجد شيء هنا بعد. سيظهر أول تسجيل لوجودك هنا.',
+  refresh: 'تحديث'
+} satisfies Partial<Record<Keys, string>>);
+
+Object.assign(fa, {
+  checkinSending: 'در حال ثبت حضور…',
+  rcSaved: 'حضورت ثبت شد. اکنون در سابقه‌ات است.',
+  rcQueued: 'بدون اینترنت ثبت شد. روی این گوشی ذخیره شده است.',
+  rcQueuedHint: 'وقتی اینترنت داشته باشی، خودکار ارسال می‌شود. لازم نیست دوباره این کار را انجام بدهی.',
+  rcNext: 'دیگر کاری لازم نیست. وقتی به جای دیگری رفتی، دوباره حضورت را ثبت کن.',
+  rcWithGps: 'همراه با موقعیت مکانی‌ات',
+  rcNoGps: 'بدون موقعیت مکانی‌ات',
+  justNow: 'همین الآن',
+  histEmpty: 'هنوز چیزی اینجا نیست. اولین ثبت حضورت اینجا نشان داده می‌شود.',
+  refresh: 'تازه‌سازی'
+} satisfies Partial<Record<Keys, string>>);
+
+Object.assign(fr, {
+  checkinSending: 'Enregistrement en cours…',
+  rcSaved: 'Enregistrement effectué. Il est maintenant dans ton historique.',
+  rcQueued: 'Enregistrement effectué hors ligne. Il est sauvegardé sur ce téléphone.',
+  rcQueuedHint: 'Il sera envoyé automatiquement dès que tu auras internet. Tu n’as pas besoin de recommencer.',
+  rcNext: 'Tu n’as rien d’autre à faire. Enregistre-toi à nouveau quand tu vas ailleurs.',
+  rcWithGps: 'avec ta position',
+  rcNoGps: 'sans ta position',
+  justNow: 'à l’instant',
+  histEmpty: 'Rien ici pour l’instant. Ton premier enregistrement apparaîtra ici.',
+  refresh: 'Actualiser'
+} satisfies Partial<Record<Keys, string>>);
+
+Object.assign(uk, {
+  checkinSending: 'Триває реєстрація…',
+  rcSaved: 'Готово. Запис уже у твоїй історії.',
+  rcQueued: 'Готово без інтернету. Запис збережено на цьому телефоні.',
+  rcQueuedHint: 'Запис надішлеться сам, щойно з’явиться інтернет. Не треба робити це ще раз.',
+  rcNext: 'Більше нічого робити не треба. Зареєструйся знову, коли перейдеш в інше місце.',
+  rcWithGps: 'з твоїм місцезнаходженням',
+  rcNoGps: 'без твого місцезнаходження',
+  justNow: 'щойно',
+  histEmpty: 'Тут поки нічого немає. Твій перший запис з’явиться тут.',
+  refresh: 'Оновити'
+} satisfies Partial<Record<Keys, string>>);
+
+Object.assign(so, {
+  checkinSending: 'Waa lagu diiwaangelinayaa…',
+  rcSaved: 'Waa lagu diiwaangeliyey. Hadda waxay ku jirtaa taariikhdaada.',
+  rcQueued: 'Internet la’aan ayaa lagugu diiwaangeliyey. Diiwaangelinta waxay ku kaydsan tahay taleefankan.',
+  rcQueuedHint: 'Iskeed ayaa loo diri doonaa marka aad internet hesho. Uma baahnid inaad mar kale samayso.',
+  rcNext: 'Wax kale oo aad samayso ma jiraan. Mar kale isdiiwaangeli marka aad meel kale u guurto.',
+  rcWithGps: 'iyadoo goobtaadu ku jirto',
+  rcNoGps: 'iyadoo goobtaadu aanay ku jirin',
+  justNow: 'hadda',
+  histEmpty: 'Weli waxba halkan ma jiraan. Diiwaangelintaada koowaad ayaa halkan ka soo muuqan doonta.',
+  refresh: 'Cusboonaysii'
+} satisfies Partial<Record<Keys, string>>);
+
+Object.assign(ps, {
+  checkinSending: 'ستا حضور ثبتېږي…',
+  rcSaved: 'ستا حضور ثبت شو. اوس ستا په تاریخچه کې دی.',
+  rcQueued: 'ستا حضور له انټرنېټ پرته ثبت شو. په دې ټیلیفون کې خوندي دی.',
+  rcQueuedHint: 'کله چې انټرنېټ ولرې، په خپله به ولېږل شي. بیا یې کولو ته اړتیا نشته.',
+  rcNext: 'نور هېڅ کار ته اړتیا نشته. کله چې بل ځای ته لاړ شې، بیا خپل حضور ثبت کړه.',
+  rcWithGps: 'ستا له موقعیت سره',
+  rcNoGps: 'ستا له موقعیت پرته',
+  justNow: 'همدا اوس',
+  histEmpty: 'تر اوسه دلته هېڅ نشته. ستا د حضور لومړی ثبت به دلته ښکاره شي.',
+  refresh: 'تازه کړه'
+} satisfies Partial<Record<Keys, string>>);
+
+// Human labels for timeline event kinds.
+Object.assign(ar, {
+  ev_registered: 'إنشاء الحالة',
+  ev_document: 'وثيقة',
+  ev_appointment: 'موعد',
+  ev_consent: 'رمز المشاركة',
+  ev_erased: 'حذف البيانات الخاصة',
+  ev_center_proposed: 'مرفق مقترح'
+} satisfies Partial<Record<Keys, string>>);
+
+Object.assign(fa, {
+  ev_registered: 'ایجاد پرونده',
+  ev_document: 'مدرک',
+  ev_appointment: 'وقت ملاقات',
+  ev_consent: 'کد اشتراک‌گذاری',
+  ev_erased: 'حذف داده‌های خصوصی',
+  ev_center_proposed: 'مرکز پیشنهادی'
+} satisfies Partial<Record<Keys, string>>);
+
+Object.assign(fr, {
+  ev_registered: 'Création du dossier',
+  ev_document: 'Document',
+  ev_appointment: 'Rendez-vous',
+  ev_consent: 'Code de partage',
+  ev_erased: 'Effacement des données privées',
+  ev_center_proposed: 'Établissement proposé'
+} satisfies Partial<Record<Keys, string>>);
+
+Object.assign(uk, {
+  ev_registered: 'Створення справи',
+  ev_document: 'Документ',
+  ev_appointment: 'Запис на прийом',
+  ev_consent: 'Код для поширення',
+  ev_erased: 'Видалення приватних даних',
+  ev_center_proposed: 'Запропонований заклад'
+} satisfies Partial<Record<Keys, string>>);
+
+Object.assign(so, {
+  ev_registered: 'Abuurista kiiska',
+  ev_document: 'Dukumenti',
+  ev_appointment: 'Ballan',
+  ev_consent: 'Koodhka wadaagista',
+  ev_erased: 'Tirtiridda xogta gaarka ah',
+  ev_center_proposed: 'Xarun la soo jeediyay'
+} satisfies Partial<Record<Keys, string>>);
+
+Object.assign(ps, {
+  ev_registered: 'د قضیې جوړول',
+  ev_document: 'سند',
+  ev_appointment: 'د ملاقات وخت',
+  ev_consent: 'د شریکولو کوډ',
+  ev_erased: 'د شخصي معلوماتو ړنګول',
+  ev_center_proposed: 'وړاندیز شوی مرکز'
 } satisfies Partial<Record<Keys, string>>);
 
 export const T: Record<Lang, Record<Keys, string>> = { en, de, ar, fa, so, ps, fr, uk };

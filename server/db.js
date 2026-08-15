@@ -194,7 +194,7 @@ export function appendEvent(e) {
     ...(e.doc_type ? { doc_type: e.doc_type } : {}), // only for new doc events; keeps old chains valid
   });
   const hash = sha256(prev_hash + payload);
-  db.prepare(`INSERT INTO events
+  const info = db.prepare(`INSERT INTO events
     (anon_id,ts,kind,status,center_id,lat,lon,note,doc_name,doc_mime,doc_blob,doc_type,prev_hash,hash)
     VALUES (@anon_id,@ts,@kind,@status,@center_id,@lat,@lon,@note,@doc_name,@doc_mime,@doc_blob,@doc_type,@prev_hash,@hash)`)
     .run({
@@ -203,7 +203,9 @@ export function appendEvent(e) {
       note: e.note ?? null, doc_name: e.doc_name ?? null, doc_mime: e.doc_mime ?? null,
       doc_blob: e.doc_blob ?? null, doc_type: e.doc_type ?? null, prev_hash, hash,
     });
-  return { ts, hash };
+  // seq is returned so the client can point at the row it just created (the
+  // check-in receipt highlights it in the timeline).
+  return { ts, hash, seq: Number(info.lastInsertRowid) };
 }
 
 export default db;

@@ -267,7 +267,14 @@ test('offline proof: issued, verifiable, tamper detected', async () => {
   const v = await j(await post('/api/proof/verify', { proof: p.proof }));
   assert.strictEqual(v.valid, true);
   assert.strictEqual(v.payload.id, anon_id);
-  const bad = await j(await post('/api/proof/verify', { proof: p.proof.slice(0, -2) + 'AA' }));
+  // Tamper with the payload, not the tail of the signature: the last base64url
+  // character of a signature carries spare bits, so replacing it can decode to
+  // the very same 64 bytes and the "forgery" verifies (flaky test, real crypto).
+  const [pre, body, sig] = p.proof.split('.');
+  const forged = Buffer.from(body, 'base64url').toString().replace('"status":"reception"', '"status":"released"');
+  const bad = await j(await post('/api/proof/verify', {
+    proof: `${pre}.${Buffer.from(forged).toString('base64url')}.${sig}`,
+  }));
   assert.strictEqual(bad.valid, false);
   // proof requires owner token (no public issuance)
   assert.strictEqual((await fetch(`${B}/api/proof/${anon_id}`)).status, 401);

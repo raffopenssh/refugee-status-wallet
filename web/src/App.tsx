@@ -7,6 +7,7 @@ import { decodeQrFile, scanCamera, parseRejoin } from './qr';
 import { enqueue, flushQueue, getQueue } from './offline';
 import { verifyProof, type ProofPayload } from './proof';
 import { solvePow } from './pow';
+import { saveBlob, shareBlob, saveUrl, canShareFiles, platform, qrCardPng } from './save';
 import './index.css';
 
 type Trust = 'verified' | 'active' | 'new' | 'flagged';
@@ -116,23 +117,82 @@ function Donut({ data, size = 132 }: { data: { key: string; n: number; color: st
   );
 }
 
-function Timeline({ events, t }: { events: any[]; t: Record<string, string> }) {
+// Human labels for the event kinds. The history is the main surface now, so
+// raw column values like "registered" or "appointment" must not leak into it.
+function eventLabel(e: any, t: Record<string, string>) {
+  switch (e.kind) {
+    case 'checkin': return t['st_' + e.status] || e.status || e.kind;
+    case 'document': return `${t.ev_document}${e.doc_type ? `: ${t['dt_' + e.doc_type] || e.doc_type}` : ''}`;
+    case 'registered': return t.ev_registered;
+    case 'appointment': return t.ev_appointment;
+    case 'consent': return t.ev_consent;
+    case 'erased': return t.ev_erased;
+    case 'center_proposed': return t.ev_center_proposed;
+    default: return t['ev_' + e.kind] || e.kind;
+  }
+}
+
+// Notes are written into the chain by the server in a fixed machine form (e.g.
+// "Interview due 2026-09-01T10:00:00.000Z"). The chain is append-only, so the
+// stored text stays as it is and only the display is made readable.
+function eventNote(e: any) {
+  if (!e.note) return null;
+  const m = e.kind === 'appointment' && /^(.*) due (\d{4}-\d{2}-\d{2}T[\d:.]+Z?)$/.exec(e.note);
+  return m ? `${m[1]} — ${fmtT(m[2])}` : e.note;
+}
+
+function Timeline({ events, t, newSeq }: { events: any[]; t: Record<string, string>; newSeq?: number }) {
   return (
     <div className="timeline">
       {events.map((e, i) => (
-        <div className="tl-item" key={i}>
+        <div className={`tl-item ${newSeq != null && e.seq === newSeq ? 'tl-new' : ''}`} key={e.seq ?? i}>
           <span className="tl-dot" style={{ background: SCOL[e.status || e.kind] || NEUTRAL }} />
           <div>
             <div className="tl-head">
-              <b>{e.kind === 'document' ? `[doc] ${e.doc_type ? (t['dt_' + e.doc_type] || e.doc_type) + ' — ' : ''}${e.doc_name || ''}` : e.kind === 'checkin' ? (t['st_' + e.status] || e.status) : e.kind}</b>
+              <b>{eventLabel(e, t)}</b>
               <span className="tl-ts">{fmtT(e.ts)}</span>
+              {newSeq != null && e.seq === newSeq && <span className="chip new-chip">{t.justNow}</span>}
             </div>
+            {e.kind === 'document' && e.doc_name && <div className="tl-sub">{e.doc_name}</div>}
             {e.center && <div className="tl-sub">{e.center}</div>}
-            {e.note && <div className="tl-sub">{e.note}</div>}
+            {e.note && <div className="tl-sub">{eventNote(e)}</div>}
             {e.lat != null && <div className="tl-sub mono">{e.lat.toFixed(4)}, {e.lon.toFixed(4)}</div>}
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+// The receipt after a check-in. A green sentence under the button was not
+// read as "it worked" — people tapped again, or assumed it had failed. This is
+// a thing that appears, draws a tick, and repeats back what was recorded, in
+// the same words as the form above it.
+function Receipt({ t, entry, queued, onClose }: {
+  t: Record<string, string>;
+  entry: { status: string; center?: string | null; ts: string; gps: boolean; note?: string | null };
+  queued: boolean; onClose: () => void;
+}) {
+  return (
+    <div className={`receipt ${queued ? 'queued' : ''}`} role="status" aria-live="polite">
+      <span className="rc-mark" aria-hidden="true">
+        <svg viewBox="0 0 44 44" width="44" height="44" fill="none"
+          stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round">
+          <circle className="rc-ring" cx="22" cy="22" r="19" />
+          <path className="rc-tick" d="M13 22.8l6.2 6.2L31.4 16.8" />
+        </svg>
+      </span>
+      <div className="rc-body">
+        <div className="rc-title">{queued ? t.rcQueued : t.rcSaved}</div>
+        <div className="rc-facts">
+          <span className="chip">{t['st_' + entry.status] || entry.status}</span>
+          {entry.center && <span className="chip">{entry.center}</span>}
+          <span className="chip">{entry.gps ? t.rcWithGps : t.rcNoGps}</span>
+        </div>
+        <div className="rc-sub">{fmtT(entry.ts)}</div>
+        <div className="rc-next">{queued ? t.rcQueuedHint : t.rcNext}</div>
+      </div>
+      <button className="rc-x ghost sm" onClick={onClose} aria-label={t.hide}><CloseIcon /></button>
     </div>
   );
 }
@@ -621,21 +681,6 @@ function saveSession(s: Session, rejoinKey?: string) {
   markUnlocked(s.anon_id); // the person just proved the PIN (or chose it)
 }
 
-// Render any QR <svg> to a PNG the phone can keep in its photo roll.
-async function qrToPng(svg: SVGElement, size = 720): Promise<Blob | null> {
-  const xml = new XMLSerializer().serializeToString(svg);
-  const url = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(xml)));
-  const img = await new Promise<HTMLImageElement | null>(ok => {
-    const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = url;
-  });
-  if (!img) return null;
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size);
-  ctx.drawImage(img, 0, 0, size, size);
-  return new Promise(ok => c.toBlob(b => ok(b), 'image/png'));
-}
 
 // THE screen nobody may lose: QR + link + PIN, with real save actions and a
 // gentle gate before continuing. Used after creating a case, after claiming a
@@ -646,28 +691,45 @@ function KeepCard({ t, anonId, pin, rejoinKey, onDone, doneLabel, compact }: {
 }) {
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [done, setDone] = useState<'' | 'saved' | 'shared' | 'failed'>('');
+  const [busy, setBusy] = useState(false);
   const [nudge, setNudge] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const link = `${location.origin}/?rejoin=${rejoinKey}`;
+  const plat = platform();
   const copy = async () => {
     try { await navigator.clipboard.writeText(link); setCopied(true); setSaved(true); setTimeout(() => setCopied(false), 2000); } catch { /* ignore */ }
   };
-  const download = async () => {
+  // The picture we hand over is a small poster, not a naked QR: three weeks
+  // later, in a gallery full of screenshots, it has to explain itself.
+  const png = async () => {
     const svg = boxRef.current?.querySelector('svg');
-    if (!svg) return;
-    const png = await qrToPng(svg as SVGElement);
-    if (!png) return;
-    const file = new File([png], `refugeestatus-${anonId}.png`, { type: 'image/png' });
-    // On phones, the share sheet lands the image straight in the gallery.
-    const nav = navigator as Navigator & { canShare?: (d: any) => boolean };
-    if (nav.share && nav.canShare?.({ files: [file] })) {
-      try { await nav.share({ files: [file], title: anonId }); setSaved(true); return; } catch { /* fall through */ }
-    }
-    const u = URL.createObjectURL(png);
-    const a = document.createElement('a');
-    a.href = u; a.download = file.name; a.click();
-    setTimeout(() => URL.revokeObjectURL(u), 4000);
-    setSaved(true);
+    if (!svg) return null;
+    return qrCardPng(svg as SVGElement, {
+      anonId, caption: t.cardCaption, note: t.cardNote,
+    });
+  };
+  const name = `refugeestatus-${anonId}.png`;
+  // Save = keep it on this phone (Downloads/Photos). Share = send it somewhere.
+  // Keeping these apart matters: the old single button opened the share sheet
+  // on Android, where the obvious targets are chat apps, not the gallery.
+  const save = async () => {
+    setBusy(true);
+    try {
+      const b = await png();
+      if (!b) { setDone('failed'); return; }
+      const r = await saveBlob(b, name, anonId);
+      setDone(r);
+      if (r !== 'failed') setSaved(true);
+    } finally { setBusy(false); }
+  };
+  const shareIt = async () => {
+    setBusy(true);
+    try {
+      const b = await png();
+      if (!b) return;
+      if (await shareBlob(b, name, anonId)) { setDone('shared'); setSaved(true); }
+    } finally { setBusy(false); }
   };
   const cont = () => { if (!saved && !nudge) { setNudge(true); return; } onDone?.(); };
   return (
@@ -687,17 +749,26 @@ function KeepCard({ t, anonId, pin, rejoinKey, onDone, doneLabel, compact }: {
         <li>{t.keepStep3.replace(/^3\.\s*/, '')}</li>
       </ol>
       <div className="btnrow keep-actions">
-        <button className="primary" onClick={download}>{t.downloadQr}</button>
+        <button className="primary" onClick={save} disabled={busy}>
+          {plat === 'ios' ? t.saveToPhotos : t.saveToGallery}
+        </button>
+        {canShareFiles() && <button onClick={shareIt} disabled={busy}>{t.shareFile}</button>}
         <button onClick={copy}>{copied ? t.copied : t.copyLink}</button>
         <button onClick={() => window.print()}>{t.printBtn}</button>
       </div>
+      {done && (
+        <p className={done === 'failed' ? 'err' : 'ok'}>
+          {done === 'saved' ? (plat === 'android' ? t.savedToDownloads : t.savedToDevice)
+            : done === 'shared' ? t.savedShared : t.saveFailed}
+        </p>
+      )}
       <div className="linkrow"><span className="mono linktext">{link}</span></div>
       {onDone && (
         <>
           {nudge && !saved && (
             <div className="nudge">
               <p className="err">{t.notSavedWarn}</p>
-              <button className="primary wide" onClick={download}>{t.saveNow}</button>
+              <button className="primary wide" onClick={save} disabled={busy}>{t.saveNow}</button>
             </div>
           )}
           <button className={`wide ${saved ? 'primary' : ''}`} onClick={cont}>{doneLabel || t.savedBtn}</button>
@@ -1050,7 +1121,15 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
   const [status, setStatus] = useState('reception');
   const [centerId, setCenterId] = useState('');
   const [note, setNote] = useState('');
-  const [useGps, setUseGps] = useState(true);
+  // GPS is on by default and stays on unless the person deliberately turns it
+  // off: the position is what makes "I was held here on that day" provable, and
+  // it is never public. The opt-out is deliberate and remembered, because
+  // someone who has a reason to hide their location has it every day.
+  const [useGps, setUseGps] = useState(() => localStorage.getItem('gps_off') !== '1');
+  const setGpsOn = (on: boolean) => {
+    setUseGps(on);
+    if (on) localStorage.removeItem('gps_off'); else localStorage.setItem('gps_off', '1');
+  };
   const [centers, setCenters] = useState<Center[]>([]);
   const [msg, setMsg] = useState('');
   const [share, setShare] = useState('');
@@ -1063,13 +1142,26 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
   const [showKey, setShowKey] = useState(false);
   const [accesses, setAccesses] = useState<any[]>([]);
   const [trust, setTrust] = useState<Trust | null>(null);
+  // How many times this person has checked in. Drives the walkthrough: the
+  // second check-in is the moment the "this repeats" message has landed.
+  const [checkins, setCheckins] = useState(0);
+  const [showHow, setShowHow] = useState(false);
+  const [howDismissed, setHowDismissed] = useState(() => localStorage.getItem('how_seen') === '1');
+  const bumpCheckins = () => setCheckins(n => n + 1);
   // The owner sees how their own case is counted publicly, and what makes it
   // count: checking in on several days. No shaming, just the rule made visible.
   useEffect(() => {
     if (mode !== 'case' || !anonId) return;
-    fetch(`/api/audit/${anonId}`).then(r => r.ok ? r.json() : null).then(d => d && setTrust(d.trust)).catch(() => {});
+    fetch(`/api/audit/${anonId}`).then(r => r.ok ? r.json() : null).then(d => {
+      if (!d) return;
+      setTrust(d.trust);
+      setCheckins((d.events || []).filter((e: any) => e.kind === 'checkin').length);
+    }).catch(() => {});
   }, [mode, anonId]);
   useEffect(() => { fetch('/api/centers').then(r => r.json()).then(setCenters); }, []);
+  // The history is fetched as soon as the case is open, so "did that work?"
+  // is answered by looking down the page rather than by pressing something.
+  useEffect(() => { if (mode === 'case' && anonId && token) loadHist(); /* eslint-disable-next-line */ }, [mode, anonId, token]);
   useEffect(() => { if (anonId && token) { localStorage.setItem('anon_id', anonId); localStorage.setItem('token', token); } }, [anonId, token]);
   const hdrs = { 'Content-Type': 'application/json', 'X-Case-Token': token };
   const ready = !!(anonId && token);
@@ -1094,21 +1186,49 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
     return pos || (await locate()) || { lat: null, lon: null };
   };
 
+  // A check-in has to *land* somewhere visible. Sending it produces a receipt
+  // (what was recorded, when) and pushes the entry into the history below,
+  // which is loaded and open from the start instead of hiding behind a "Load"
+  // button. Confirmation people can see beats confirmation people must trust.
+  const [sending, setSending] = useState(false);
+  const [receipt, setReceipt] = useState<null | {
+    status: string; center?: string | null; ts: string; gps: boolean; queued: boolean;
+  }>(null);
+  const [newSeq, setNewSeq] = useState<number | undefined>(undefined);
+  const histRef = useRef<HTMLDivElement>(null);
+
   const checkin = async () => {
+    if (sending) return;
+    setSending(true);
+    setMsg(''); setReceipt(null); setNewSeq(undefined);
     const { lat, lon } = await gps();
     const body = { anon_id: anonId, status, center_id: centerId ? Number(centerId) : null, lat, lon, note: note || null };
+    const centerName = centers.find(c => String(c.id) === centerId)?.name || null;
+    const shown = { status, center: centerName, gps: lat != null };
     try {
       const r = await fetch('/api/checkin', { method: 'POST', headers: hdrs, body: JSON.stringify(body) });
       if (r.status === 503 && (await r.clone().json().catch(() => ({}))).error === 'offline') throw new Error('offline');
-      setMsg(r.ok ? t.sent : (await r.json()).error);
+      if (!r.ok) { setMsg((await r.json()).error); return; }
+      const d = await r.json().catch(() => ({} as any));
+      bumpCheckins(); setNote('');
+      setReceipt({ ...shown, ts: d.ts || new Date().toISOString(), queued: false });
+      setNewSeq(d.seq);
+      loadHist();
     } catch {
-      // offline: queue locally, replayed automatically when back online
+      // offline: queue locally, replayed automatically when back online. The
+      // receipt still appears — saying nothing is what made people tap again.
       enqueue({ path: '/api/checkin', body, token });
-      setMsg(t.queued);
-    }
+      bumpCheckins(); setNote('');
+      setReceipt({ ...shown, ts: new Date().toISOString(), queued: true });
+    } finally { setSending(false); }
   };
 
-  const downloadIcs = () => { window.open(`/api/appointments/${anonId}/calendar.ics?token=${encodeURIComponent(token)}`, '_blank'); };
+  // Files go to the phone's own storage, not to a new tab with the token in
+  // the URL: on Android an opened tab full of JSON is not something anyone can
+  // hand to a lawyer, and the token would sit in the browser history.
+  const downloadIcs = () =>
+    saveUrl(`/api/appointments/${anonId}/calendar.ics`, `${anonId}-appointments.ics`,
+      { 'X-Case-Token': token }, anonId).catch(() => setMsg(t.saveFailed));
 
   // Printable one-pager: rejoin QR (works with memorized PIN), open appointments,
   // verification URL. For people without a reliable phone — the printed sheet
@@ -1147,7 +1267,8 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
     const buf = await f.arrayBuffer();
     const b64 = btoa(new Uint8Array(buf).reduce((s, b) => s + String.fromCharCode(b), ''));
     const r = await fetch('/api/document', { method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId, name: f.name, mime: f.type, data: b64, doc_type: docType }) });
-    setMsg(r.ok ? t.sent : (await r.json()).error);
+    if (r.ok) { const d = await r.json().catch(() => ({} as any)); setMsg(t.sent); setNewSeq(d.seq); loadHist(); }
+    else setMsg((await r.json()).error);
   };
 
   const consent = async () => {
@@ -1189,7 +1310,9 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
     loadAppts();
   };
 
-  const exportCase = () => { window.open(`/api/export/${anonId}?token=${encodeURIComponent(token)}`, '_blank'); };
+  const exportCase = () =>
+    saveUrl(`/api/export/${anonId}`, `${anonId}-export.json`,
+      { 'X-Case-Token': token }, anonId).catch(() => setMsg(t.saveFailed));
 
   const erase = async () => {
     if (!confirm(t.eraseConfirm)) return;
@@ -1213,11 +1336,19 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
           <div><label>{t.anonId}</label><div className="mono big-id">{anonId}</div></div>
           <div className="btnrow">
             <button className="sm" onClick={() => setShowKey(k => !k)}>{showKey ? t.hide : t.showKey}</button>
+            <button className="sm ghost" onClick={() => setShowHow(h => !h)} aria-label={t.howTitle}>?</button>
             {/* One tap to close the case again, e.g. before handing the phone over. */}
             <button className="sm ghost" onClick={() => { lockNow(); setMode('locked'); }}>{t.lockBtn}</button>
           </div>
         </div>
         <p className="hint">{t.onePlace}</p>
+        {/* The walkthrough sticks around until the person has actually checked
+            in more than once — that is the moment they have understood that a
+            check-in is a repeated act, not a registration. */}
+        {(showHow || (!howDismissed && checkins < 2)) && (
+          <HowCard t={t} checkins={checkins}
+            onDone={() => { setShowHow(false); setHowDismissed(true); localStorage.setItem('how_seen', '1'); }} />
+        )}
         {trust && (
           <p className="hint">
             {t.yourTrust}: <TrustChip t={t} tier={trust} />{' '}
@@ -1233,13 +1364,23 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
           onChange={setCenterId} useGps={useGps} pos={pos} locate={locate} anonId={anonId} token={token} />
         <label>{t.note}</label>
         <input value={note} onChange={e => setNote(e.target.value)} />
-        <label><input type="checkbox" style={{ width: 'auto' }} checked={useGps} onChange={e => setUseGps(e.target.checked)} /> {t.useGps}</label>
+        <Toggle checked={useGps} onChange={setGpsOn}
+          label={t.gpsTitle} sub={useGps ? t.gpsOn : t.gpsOff} />
+        <p className="hint gps-why">{useGps ? t.gpsWhy : t.gpsOffWarn}</p>
         <div className="btnrow">
-          <button className="primary" onClick={checkin} disabled={!ready}>{t.send}</button>
+          {/* One label for this action, everywhere: "Check in". The old form
+              said "Send check-in" on the button and "Saved" underneath, which
+              read like two different things happening. */}
+          <button className={`primary ${sending ? 'busy' : ''}`} onClick={checkin} disabled={!ready || sending}>
+            {sending ? t.checkinSending : t.checkin}
+          </button>
           <button onClick={printSheet} disabled={!ready}>{t.printBtn}</button>
         </div>
+        {receipt && (
+          <Receipt t={t} entry={receipt} queued={receipt.queued} onClose={() => setReceipt(null)} />
+        )}
         <div style={{ display: 'none' }}><QRCodeSVG id="case-qr" value={localStorage.getItem('rejoin_key') ? `${location.origin}/?rejoin=${localStorage.getItem('rejoin_key')}` : `${location.origin}/?id=${anonId}`} size={140} /></div>
-        {msg && <p className={msg === t.sent || msg === t.erased ? 'ok' : 'err'}>{msg}</p>}
+        {msg && <p className={msg === t.erased ? 'ok' : 'err'}>{msg}</p>}
       </div>
 
       <div className="card">
@@ -1302,13 +1443,22 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
       <OfflineProof t={t} anonId={anonId} token={token} ready={ready} />
       <Family t={t} anonId={anonId} token={token} ready={ready} />
 
-      <div className="card">
-        <div className="btnrow">
-          <button onClick={loadHist} disabled={!anonId}>{t.history} — {t.load}</button>
-          <button className="danger" onClick={erase} disabled={!ready}>{t.eraseBtn}</button>
+      {/* History is the point of the whole app, so it is open and current from
+          the moment the case opens — not behind a "Load" button. A check-in
+          the person cannot see afterwards may as well not have happened. */}
+      <div className="card" ref={histRef}>
+        <div className="hist-head">
+          <h3>{t.history}</h3>
+          <button className="sm ghost" onClick={loadHist} disabled={!anonId}>{t.refresh}</button>
         </div>
-        {chain !== null && <p className={chain ? 'ok' : 'err'}>{chain ? t.chainOk : t.chainBad}</p>}
-        {hist.length > 0 && <Timeline events={hist} t={t} />}
+        {chain !== null && <p className={`hist-chain ${chain ? 'ok' : 'err'}`}>{chain ? t.chainOk : t.chainBad}</p>}
+        {hist.length > 0
+          ? <Timeline events={[...hist].reverse()} t={t} newSeq={newSeq} />
+          : <p className="hint">{t.histEmpty}</p>}
+        {/* Destructive, so it lives at the bottom and stays visually quiet. */}
+        <div className="btnrow hist-erase">
+          <button className="sm ghost danger-text" onClick={erase} disabled={!ready}>{t.eraseBtn}</button>
+        </div>
       </div>
     </>
   );
@@ -1450,6 +1600,19 @@ function OfflineProof({ t, anonId, token, ready }: { t: Record<string, string>; 
     try { return JSON.parse(localStorage.getItem(store) || 'null'); } catch { return null; }
   });
   const [err, setErr] = useState('');
+  const proofRef = useRef<HTMLDivElement>(null);
+  const [savedMsg, setSavedMsg] = useState('');
+  const saveProof = async () => {
+    const svg = proofRef.current?.querySelector('svg');
+    if (!svg || !proof) return;
+    const b = await qrCardPng(svg as SVGElement, {
+      anonId: proof.payload.id, caption: t.proofTitle, note: t.proofCardNote,
+    });
+    if (!b) return setSavedMsg(t.saveFailed);
+    const r = await saveBlob(b, `refugeestatus-proof-${proof.payload.id}.png`, proof.payload.id);
+    setSavedMsg(r === 'failed' ? t.saveFailed : r === 'shared' ? t.savedShared
+      : platform() === 'android' ? t.savedToDownloads : t.savedToDevice);
+  };
   const issue = async () => {
     setErr('');
     try {
@@ -1471,13 +1634,19 @@ function OfflineProof({ t, anonId, token, ready }: { t: Record<string, string>; 
       </div>
       {err && <p className="err">{err}</p>}
       {proof ? (
-        <div className="proof-box">
+        <div className="proof-box" ref={proofRef}>
           <QRCodeSVG value={proof.proof} size={220} marginSize={2} level="M" />
           <div className="tl-sub">
             <b className="mono">{proof.payload.id}</b> · {t['st_' + proof.payload.status] || proof.payload.status}
             {proof.payload.center ? ` · ${proof.payload.center}` : ''}
           </div>
           <div className="hint">{t.proofIssued}: {fmtT(proof.payload.iat)} · chain #{proof.payload.chain_len} · <span className="mono">{(proof.payload.chain_head || '').slice(0, 12)}…</span></div>
+          <div className="btnrow" style={{ justifyContent: 'center' }}>
+            <button className="sm" onClick={saveProof}>
+              {platform() === 'ios' ? t.saveToPhotos : t.saveToGallery}
+            </button>
+          </div>
+          {savedMsg && <p className={savedMsg === t.saveFailed ? 'err' : 'ok'}>{savedMsg}</p>}
         </div>
       ) : <p className="hint">{t.proofNone}</p>}
     </div>
@@ -1623,6 +1792,70 @@ function PinIcon({ done }: { done?: boolean }) {
       <path d="M19.43 12.94c.36-.97.57-1.96.57-2.94a8 8 0 1 0-16 0c0 5 5.54 10.2 7.4 11.8a1 1 0 0 0 1.2 0q.42-.35.81-.73" />
       <circle cx="12" cy="10" r="3" />
       {done && <path className="tick" d="m16 18 2 2 4-4" />}
+    </svg>
+  );
+}
+
+// Deliberate on/off control, big enough for a cold thumb. Used for the GPS
+// opt-out: a 13px checkbox in a form is something people flip by accident and
+// never notice; this states what is on and what turning it off costs.
+function Toggle({ checked, onChange, label, sub }: {
+  checked: boolean; onChange: (v: boolean) => void; label: string; sub?: string;
+}) {
+  return (
+    <button type="button" role="switch" aria-checked={checked}
+      className={`toggle ${checked ? 'on' : ''}`} onClick={() => onChange(!checked)}>
+      <span className="tg-text">
+        <span className="tg-label">{label}</span>
+        {sub && <span className="tg-sub">{sub}</span>}
+      </span>
+      <span className="tg-track" aria-hidden="true"><span className="tg-knob" /></span>
+    </button>
+  );
+}
+
+// The three-line explanation a first-time user needs, shown once inside the
+// case and reachable again from "How this works". The point of it is step 2:
+// people otherwise treat a check-in as a one-off registration and never come
+// back, which is exactly the data that would have mattered. So step 2 carries a
+// repeat marker, and the card stays until the second check-in has happened.
+function HowCard({ t, checkins, onDone }: {
+  t: Record<string, string>; checkins: number; onDone: () => void;
+}) {
+  const steps: [string, string, boolean][] = [
+    [t.how1T, t.how1B, false],
+    [t.how2T, t.how2B, true],
+    [t.how3T, t.how3B, false],
+  ];
+  return (
+    <div className="how">
+      <div className="how-head"><b>{t.howTitle}</b></div>
+      <ol className="how-steps">
+        {steps.map(([h, b, rep], i) => (
+          <li key={i} className={rep ? 'rep' : ''}>
+            <span className="how-n">{i + 1}</span>
+            <span>
+              <span className="how-h">
+                <b>{h}</b>
+                {rep && <span className="chip rep-chip"><RepeatIcon />{t.howEveryTime}</span>}
+              </span>
+              <span className="how-b">{b}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="hint how-again">{t.howAgain}</p>
+      {checkins > 0 && <p className="hint">{checkins} {t.checkinNth}</p>}
+      <button className="sm ghost" onClick={onDone}>{t.howDone}</button>
+    </div>
+  );
+}
+
+function RepeatIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"
+      stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3" />
     </svg>
   );
 }

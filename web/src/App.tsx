@@ -12,7 +12,8 @@ import './index.css';
 
 type Trust = 'verified' | 'active' | 'new' | 'flagged';
 
-type Tab = 'public' | 'mycase' | 'centers' | 'stats' | 'help' | 'about' | 'impressum' | 'datenschutz';
+// 'centers' is the merged Facilities & figures tab (former "Centers" + "Statistics").
+type Tab = 'public' | 'mycase' | 'centers' | 'help' | 'about' | 'impressum' | 'datenschutz';
 type PubRow = {
   anon_id: string; status: string | null; last_seen: string | null; checkins: number;
   center: string | null; center_type: string | null; days_in_system: number;
@@ -141,7 +142,13 @@ function eventNote(e: any) {
   return m ? `${m[1]} — ${fmtT(m[2])}` : e.note;
 }
 
-function Timeline({ events, t, newSeq }: { events: any[]; t: Record<string, string>; newSeq?: number }) {
+function Timeline({ events, t, newSeq, onDoc }: {
+  events: any[]; t: Record<string, string>; newSeq?: number;
+  // Documents are only useful if they can be opened again. The download is
+  // authenticated (owner token or share code), so it goes through a handler
+  // rather than a bare href with credentials in the URL.
+  onDoc?: (seq: number, name: string) => void;
+}) {
   return (
     <div className="timeline">
       {events.map((e, i) => (
@@ -153,7 +160,14 @@ function Timeline({ events, t, newSeq }: { events: any[]; t: Record<string, stri
               <span className="tl-ts">{fmtT(e.ts)}</span>
               {newSeq != null && e.seq === newSeq && <span className="chip new-chip">{t.justNow}</span>}
             </div>
-            {e.kind === 'document' && e.doc_name && <div className="tl-sub">{e.doc_name}</div>}
+            {e.kind === 'document' && e.doc_name && (
+              <div className="tl-sub">
+                {e.doc_name}
+                {onDoc && e.seq != null && (
+                  <> · <button type="button" className="linkbtn" onClick={() => onDoc(e.seq, e.doc_name)}>{t.docOpen}</button></>
+                )}
+              </div>
+            )}
             {e.center && <div className="tl-sub">{e.center}</div>}
             {e.note && <div className="tl-sub">{eventNote(e)}</div>}
             {e.lat != null && <div className="tl-sub mono">{e.lat.toFixed(4)}, {e.lon.toFixed(4)}</div>}
@@ -225,6 +239,13 @@ export default function App() {
   const t = T[lang];
   const params = useMemo(() => new URLSearchParams(location.search), []);
   const shareView = !!(params.get('id') && params.get('share'));
+  // Someone helping a person — counselling service, NGO, lawyer — normally
+  // arrives through a shared link. But a code read out over the phone or typed
+  // from a piece of paper is at least as common, so there is a way in that
+  // needs no link at all.
+  const [helper, setHelper] = useState<null | { id: string; share: string }>(
+    shareView ? { id: params.get('id')!, share: params.get('share')! } : null);
+  const [helperForm, setHelperForm] = useState(false);
   const rejoinKey = params.get('rejoin') || undefined;
   const inviteKey = params.get('invite') || undefined;
   const [tab, setTab] = useState<Tab>(shareView || rejoinKey || inviteKey ? 'mycase' : params.get('id') ? 'mycase' : 'public');
@@ -264,22 +285,28 @@ export default function App() {
       </header>
       <p className="tag">{t.tagline}</p>
       <nav>
-        {(['public', 'mycase', 'centers', 'stats', 'help'] as Tab[]).map(x =>
+        {(['public', 'mycase', 'centers', 'help'] as Tab[]).map(x =>
           <button key={x} className={tab === x ? 'on' : ''} aria-current={tab === x} onClick={() => setTab(x)}>
-            <Icon name={x} />{t[x as 'public']}
+            <Icon name={x} />{x === 'centers' ? t.centers : t[x as 'public']}
           </button>)}
       </nav>
       {tab === 'public' && <>
-        {hint && <StartHint t={t} onOpen={() => setTab('mycase')} onDismiss={() => setHint(false)} />}
+        {hint && <StartHint t={t} onOpen={() => setTab('mycase')}
+          onHelper={() => { setHelperForm(true); setTab('mycase'); }}
+          onDismiss={() => setHint(false)} />}
         <PublicTable t={t} lang={lang} onOpenCase={() => setTab('mycase')} hideAdd={hint} />
         <Why lang={lang} />
       </>}
-      {tab === 'stats' && <Stats t={t} />}
-      {tab === 'mycase' && (shareView
-        ? <Caseworker t={t} anonId={params.get('id')!} share={params.get('share')!} />
-        : <MyCase t={t} lang={lang} presetId={params.get('id') || undefined} rejoinKey={rejoinKey} inviteKey={inviteKey} />)}
-      {tab === 'centers' && <Centers t={t} />}
-      {tab === 'help' && <><AboutLink t={t} onOpen={() => setTab('about')} /><Help /><Integrity t={t} /><ProofChecker t={t} /><BatchTool t={t} /></>}
+      {tab === 'mycase' && (helper
+        ? <Caseworker t={t} anonId={helper.id} share={helper.share}
+            onLeave={() => { setHelper(null); setHelperForm(true); history.replaceState(null, '', '/'); }} />
+        : helperForm
+          ? <HelperEntry t={t} onOpen={(id, share) => { setHelperForm(false); setHelper({ id, share }); }}
+              onCancel={() => setHelperForm(false)} />
+          : <MyCase t={t} lang={lang} presetId={params.get('id') || undefined} rejoinKey={rejoinKey} inviteKey={inviteKey}
+              onHelper={() => setHelperForm(true)} />)}
+      {tab === 'centers' && <Overview t={t} />}
+      {tab === 'help' && <><AboutLink t={t} onOpen={() => setTab('about')} /><Help /><Integrity t={t} /><ProofChecker t={t} /><ReviewTool t={t} /><BatchTool t={t} /></>}
       {tab === 'about' && <About />}
       {tab === 'impressum' && <Legal page="impressum" />}
       {tab === 'datenschutz' && <Legal page="datenschutz" />}
@@ -297,7 +324,7 @@ export default function App() {
 // first-time visitors otherwise read the public table as the whole product.
 // It reappears after 7 days if the person never opened a case, and turns into
 // a "continue" shortcut once a case exists on this device.
-function StartHint({ t, onOpen, onDismiss }: { t: Record<string, string>; onOpen: () => void; onDismiss: () => void }) {
+function StartHint({ t, onOpen, onHelper, onDismiss }: { t: Record<string, string>; onOpen: () => void; onHelper: () => void; onDismiss: () => void }) {
   const has = !!localStorage.getItem('token');
   const dismiss = () => {
     localStorage.setItem('start_hint_hidden_until', String(Date.now() + 7 * 864e5));
@@ -311,6 +338,9 @@ function StartHint({ t, onOpen, onDismiss }: { t: Record<string, string>; onOpen
       </div>
       <div className="sh-actions">
         <button className="primary" onClick={onOpen}>{has ? t.continueCase : t.mycase}</button>
+        {/* The hint asks "are you a refugee, or helping one?" — so the helper
+            needs an answer here, not only a link somebody may not have sent. */}
+        <button onClick={onHelper}>{t.helperBtn}</button>
         <button className="ghost" onClick={dismiss}>{t.notNow}</button>
       </div>
     </div>
@@ -368,14 +398,38 @@ function Why({ lang }: { lang: Lang }) {
   );
 }
 
-type SortKey = 'anon_id' | 'status' | 'days_in_system' | 'days_held' | 'checkins' | 'last_seen';
+type SortKey = 'anon_id' | 'status' | 'center' | 'days_in_system' | 'days_held' | 'checkins' | 'last_seen';
 
 // Aggregate statistics for administrations/NGOs, framed by the EU Pact on
 // Migration and Asylum (2024): 6-month decision deadline, detention as short
 // as possible. Pure SVG/CSS charts, no chart dependency.
-function Stats({ t }: { t: Record<string, string> }) {
+// "Facilities & figures": one tab. The old split was arbitrary — the directory
+// of Einrichtungen and the per-facility numbers are the same question asked
+// twice. Figures on top, then every known facility with its counted cases.
+function Overview({ t }: { t: Record<string, string> }) {
   const [d, setD] = useState<any>(null);
-  useEffect(() => { fetch('/api/stats').then(r => r.json()).then(setD); }, []);
+  const [centers, setCenters] = useState<Center[]>([]);
+  const [q, setQ] = useState('');
+  const [kind, setKind] = useState('');
+  const narrow = useMedia('(max-width: 640px)');
+  useEffect(() => {
+    fetch('/api/stats').then(r => r.json()).then(setD);
+    fetch('/api/centers').then(r => r.json()).then(setCenters).catch(() => {});
+  }, []);
+  const stat = useMemo(() => {
+    const m = new Map<string, any>();
+    for (const c of d?.by_center || []) m.set(c.center, c);
+    return m;
+  }, [d]);
+  const dir = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return centers
+      .filter(c => !kind || c.type === kind)
+      .filter(c => !s || `${c.name} ${c.operator || ''} ${c.notes || ''} ${c.country}`.toLowerCase().includes(s))
+      .map(c => ({ ...c, agg: stat.get(c.name) }))
+      .sort((a, b) => (b.agg?.cases || 0) - (a.agg?.cases || 0) || a.name.localeCompare(b.name));
+  }, [centers, stat, q, kind]);
+  const kinds = useMemo(() => [...new Set(centers.map(c => c.type))].sort(), [centers]);
   if (!d) return <div className="card"><p className="hint">…</p></div>;
   const total = d.by_status.reduce((s: number, r: any) => s + r.n, 0) || 1;
   const maxCases = Math.max(...d.by_center.map((c: any) => c.cases), 1);
@@ -393,6 +447,7 @@ function Stats({ t }: { t: Record<string, string> }) {
   return (
     <>
       <div className="card">
+        <h3>{t.overview}</h3>
         <div className="kpis">
           <div className="kpi"><div className="kpi-n">{total}</div><div className="kpi-l">{t.public}</div></div>
           <div className="kpi"><div className="kpi-n" style={{ color: SCOL.detention }}>{d.detention_over_60d.length}</div><div className="kpi-l">{t.euDetLong}</div></div>
@@ -432,14 +487,41 @@ function Stats({ t }: { t: Record<string, string> }) {
         </div>
       </div>
       <div className="card">
-        <h3>{t.byCenter}</h3>
-        {d.by_center.map((c: any) => (
-          <div key={c.center} className="stat-row">
-            <span className="stat-label" title={c.center}>{c.center}</span>
-            <Bar frac={c.cases / maxCases} color={c.type === 'detention' ? SCOL.detention : c.type === 'reception' ? SCOL.reception : '#64748b'} />
-            <span className="stat-n">{c.cases} / {c.avg_days ?? '—'} {t.avgDays}</span>
-          </div>
-        ))}
+        <h3>{t.dirTitle}</h3>
+        <div className="filters">
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder={t.centerSearch} />
+          {kinds.length > 1 && (
+            <select value={kind} onChange={e => setKind(e.target.value)}>
+              <option value="">{t.allKinds}</option>
+              {kinds.map(k => <option key={k} value={k}>{t['ck_' + k] || k}</option>)}
+            </select>
+          )}
+        </div>
+        <div className="dirlist">
+          {dir.map(c => (
+            <div key={c.id} className="diritem">
+              <div className="dir-main">
+                <span className="dir-name" title={c.notes}>{c.name}</span>
+                {/* facilities added by people on the ground stay marked until
+                    staff or three independent visitors confirm them */}
+                {c.status === 'proposed' && <span className="chip warn">{t.centerProposed}</span>}
+              </div>
+              <div className="dir-meta">
+                <span className={`pill ${c.type === 'detention' ? 'detention' : c.type === 'reception' ? 'reception' : ''}`}>{t['ck_' + c.type] || c.type}</span>
+                <span className="dir-op">{c.country}{c.operator ? ` · ${c.operator}` : ''}</span>
+              </div>
+              {c.agg
+                ? <div className="dir-bar">
+                    <Bar frac={c.agg.cases / maxCases} color={c.type === 'detention' ? SCOL.detention : c.type === 'reception' ? SCOL.reception : NEUTRAL} />
+                    <span className="stat-n">{c.agg.cases} {t.cases.toLowerCase()} · {c.agg.avg_days ?? '—'} {t.avgDays.toLowerCase()}</span>
+                  </div>
+                : <div className="dir-bar"><span className="hint">{narrow ? '0' : `0 ${t.cases.toLowerCase()}`}</span></div>}
+            </div>
+          ))}
+          {!dir.length && <p className="hint">{t.none}</p>}
+        </div>
+        <p className="hint">{t.dirHint}</p>
+        <p className="hint">{t.centerProposedHint}</p>
       </div>
       <div className="card">
         <h3>{t.euOver6m} ({d.long_waits.length})</h3>
@@ -479,11 +561,46 @@ function TrustChip({ t, tier }: { t: Record<string, string>; tier?: Trust }) {
   return <span className={`trust trust-${tier}`} title={t.trustLegend}>{t['tr_' + tier]}</span>;
 }
 
+// Shorten a facility name word by word instead of cutting the tail off:
+// "Polizeianhaltezentrum Kla…" hides exactly the part that identifies the
+// place. Long compounds (the generic "Bundesbetreuungseinrichtung" half) are
+// abbreviated first, longest word first, until the name fits the budget; the
+// full name stays in the title attribute.
+function shortCenter(name: string, budget = 26) {
+  if (name.length <= budget) return name;
+  const w = name.split(' ');
+  const cut = new Set<number>();
+  const len = () => w.join(' ').length;
+  while (len() > budget) {
+    let best = -1;
+    // never shorten the last word: that is the place name, the one part a
+    // reader needs. Earlier, longer words (the generic "Bundesbetreuungs…"
+    // half) go first.
+    for (let i = 0; i < w.length - 1; i++) {
+      if (cut.has(i) || w[i].length <= 10) continue;
+      if (best < 0 || w[i].length > w[best].length) best = i;
+    }
+    if (best < 0) break;
+    w[best] = w[best].slice(0, 8) + '\u2026';
+    cut.add(best);
+  }
+  return w.join(' ');
+}
+
+// Facility tag: which Einrichtung a case last reported from. Coloured by kind
+// (detention/reception) so the table reads at a glance; "not stated" is a
+// legitimate answer — people outside the system are the point of this register.
+function CenterTag({ t, name, type, hideEmpty, budget }: { t: Record<string, string>; name?: string | null; type?: string | null; hideEmpty?: boolean; budget?: number }) {
+  if (!name) return hideEmpty ? null : <span className="hint ctag-none">{t.facilityNone}</span>;
+  return <span className={`ctag ${type === 'detention' ? 'detention' : type === 'reception' ? 'reception' : ''}`} title={name}>{shortCenter(name, budget)}</span>;
+}
+
 function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, string>; lang: Lang; onOpenCase: () => void; hideAdd?: boolean }) {
   const narrow = useMedia('(max-width: 640px)');
   const [rows, setRows] = useState<PubRow[]>([]);
   const [q, setQ] = useState('');
   const [st, setSt] = useState('');
+  const [ce, setCe] = useState('');
   const [sort, setSort] = useState<SortKey>('last_seen');
   const [dir, setDir] = useState<1 | -1>(-1);
   const [open, setOpen] = useState<string | null>(null);
@@ -495,11 +612,18 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
     let v = rows;
     if (q) { const s = q.toUpperCase(); v = v.filter(r => r.anon_id.includes(s) || (r.center || '').toUpperCase().includes(s)); }
     if (st) v = v.filter(r => (r.status || 'unknown') === st);
+    if (ce) v = v.filter(r => (r.center || '') === ce);
     return [...v].sort((a, b) => {
       const x = a[sort] ?? '', y = b[sort] ?? '';
       return (x < y ? -1 : x > y ? 1 : 0) * dir;
     });
-  }, [rows, q, st, sort, dir]);
+  }, [rows, q, st, ce, sort, dir]);
+
+  // Facility filter, built from what the cases actually report — no point
+  // offering every camp in the country when three of them have entries.
+  const centersInView = useMemo(
+    () => [...new Set(rows.map(r => r.center).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b)),
+    [rows]);
 
   const clickSort = (k: SortKey) => { sort === k ? setDir(d => (d === 1 ? -1 : 1)) : (setSort(k), setDir(-1)); };
   const toggle = async (id: string) => {
@@ -534,6 +658,12 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
             <option value="">{t.allStatuses}</option>
             {STATUSES.map(s => <option key={s} value={s}>{t['st_' + s]}</option>)}
           </select>
+          {centersInView.length > 1 && (
+            <select value={ce} onChange={e => setCe(e.target.value)}>
+              <option value="">{t.allFacilities}</option>
+              {centersInView.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          )}
         </div>
         {narrow ? (
           <div className="caselist">
@@ -545,6 +675,8 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
                   <span className={`pill ${r.status || ''}`}>{t['st_' + (r.status || 'unknown')] || r.status}</span>
                 </div>
                 <div className="caseitem-meta">
+                  {/* card view has a full row of width: less shortening than the table */}
+                  <CenterTag t={t} name={r.center} type={r.center_type} hideEmpty budget={34} />
                   <TrustChip t={t} tier={r.trust} />
                   <Spark act={r.activity} from={r.activity[0]?.[0] || r.last_seen || ''} />
                 </div>
@@ -559,7 +691,6 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
                     <div className="detail-qr" style={{ margin: '10px auto 0' }}>
                       <QRCodeSVG value={`${location.origin}/?id=${r.anon_id}`} size={92} />
                       <div className="hint">{t.qrHint}</div>
-                      {r.center && <div className="tl-sub">{r.center}</div>}
                     </div>
                   </div>
                 )}
@@ -573,10 +704,11 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
             <thead><tr>
               <Th k="anon_id" label={t.anonId} />
               <Th k="status" label={t.status} />
-              <th style={{ width: 120 }}>{t.trust}</th>
+              <Th k="center" label={t.facility} />
+              <th style={{ width: 108 }}>{t.trust}</th>
               <Th k="days_in_system" label={t.days} />
               <Th k="days_held" label={t.daysHeld} />
-              <th style={{ width: 130 }}>{t.activity}</th>
+              <th style={{ width: 110 }}>{t.activity}</th>
               <Th k="last_seen" label={t.lastSeen} />
             </tr></thead>
             <tbody>
@@ -585,6 +717,7 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
                   <tr className={`rowbtn ${open === r.anon_id ? 'openrow' : ''}`} onClick={() => toggle(r.anon_id)}>
                     <td className="mono">{r.anon_id}</td>
                     <td><span className={`pill ${r.status || ''}`}>{t['st_' + (r.status || 'unknown')] || r.status}</span></td>
+                    <td className="ctag-cell"><CenterTag t={t} name={r.center} type={r.center_type} /></td>
                     <td><TrustChip t={t} tier={r.trust} /></td>
                     <td className={r.days_in_system > 180 ? 'days-bad' : ''}>{r.days_in_system}</td>
                     <td className={r.days_held > 90 ? 'days-bad' : ''}>{r.days_held || '—'}</td>
@@ -592,20 +725,19 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
                     <td>{fmt(r.last_seen)}</td>
                   </tr>
                   {open === r.anon_id && (
-                    <tr className="detail-row"><td colSpan={7}>
+                    <tr className="detail-row"><td colSpan={8}>
                       <div className="detail-flex">
                         <Timeline events={detail[r.anon_id] || []} t={t} />
                         <div className="detail-qr">
                           <QRCodeSVG value={`${location.origin}/?id=${r.anon_id}`} size={92} />
                           <div className="hint">{t.qrHint}</div>
-                          {r.center && <div className="tl-sub">{r.center}</div>}
                         </div>
                       </div>
                     </td></tr>
                   )}
                 </Fragment>
               ))}
-              {!view.length && <tr><td colSpan={7} className="hint">{t.none}</td></tr>}
+              {!view.length && <tr><td colSpan={8} className="hint">{t.none}</td></tr>}
             </tbody>
           </table>
         </div>
@@ -780,7 +912,7 @@ function KeepCard({ t, anonId, pin, rejoinKey, onDone, doneLabel, compact }: {
 
 // One-stop registration: pick a PIN (or take a suggested one) and the case
 // exists. No welcome screen, no second step, no separate "choose PIN" branch.
-function NewCase({ t, lang, onBack, onHave, onDone }: { t: Record<string, string>; lang: Lang; onBack?: () => void; onHave?: () => void; onDone: (s: Session) => void }) {
+function NewCase({ t, lang, onBack, onHave, onDone, onHelper }: { t: Record<string, string>; lang: Lang; onBack?: () => void; onHave?: () => void; onDone: (s: Session) => void; onHelper?: () => void }) {
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -825,6 +957,14 @@ function NewCase({ t, lang, onBack, onHave, onDone }: { t: Record<string, string
         <div className="alt-path">
           <span>{t.entryHave}</span>
           <button onClick={onHave}>{t.rejoinTitle}</button>
+        </div>
+      )}
+      {/* Advisers land on this screen too, and they do not want a case of
+          their own — they want to open somebody else's with a share code. */}
+      {onHelper && (
+        <div className="alt-path">
+          <span>{t.helperBtn}</span>
+          <button onClick={onHelper}>{t.helperOpen}</button>
         </div>
       )}
     </div>
@@ -1106,7 +1246,7 @@ function MyKey({ t, anonId, token, onSwitch }: { t: Record<string, string>; anon
   );
 }
 
-function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string, string>; lang: Lang; presetId?: string; rejoinKey?: string; inviteKey?: string }) {
+function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Record<string, string>; lang: Lang; presetId?: string; rejoinKey?: string; inviteKey?: string; onHelper?: () => void }) {
   const [anonId, setAnonId] = useState(presetId || localStorage.getItem('anon_id') || '');
   const [token, setToken] = useState(rejoinKey || inviteKey ? '' : localStorage.getItem('token') || '');
   // No welcome screen: new people land straight on "pick a PIN", returning
@@ -1314,6 +1454,11 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
     saveUrl(`/api/export/${anonId}`, `${anonId}-export.json`,
       { 'X-Case-Token': token }, anonId).catch(() => setMsg(t.saveFailed));
 
+  // "only you can open them" is a promise that needs a way to open them.
+  const openDoc = (seq: number, name: string) =>
+    saveUrl(`/api/case/${anonId}/doc/${seq}`, name || `${anonId}-${seq}`,
+      { 'X-Case-Token': token }, anonId).catch(() => setMsg(t.saveFailed));
+
   const erase = async () => {
     if (!confirm(t.eraseConfirm)) return;
     const r = await fetch('/api/erase', { method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId }) });
@@ -1324,7 +1469,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
   const now = Date.now();
   const openSession = (s: Session) => { setAnonId(s.anon_id); setToken(s.token); setMode('case'); history.replaceState(null, '', '/'); };
 
-  if (mode === 'new') return <NewCase t={t} lang={lang} onHave={() => setMode('rejoin')} onDone={openSession} />;
+  if (mode === 'new') return <NewCase t={t} lang={lang} onHave={() => setMode('rejoin')} onDone={openSession} onHelper={onHelper} />;
   if (mode === 'locked') return <Unlock t={t} anonId={anonId} token={token} onOpen={() => setMode('case')} onSwitch={() => setMode('rejoin')} />;
   if (mode === 'rejoin') return <Rejoin t={t} presetKey={rejoinKey} onBack={() => setMode(token ? 'locked' : 'new')} onNew={() => setMode('new')} onDone={openSession} />;
   if (mode === 'invite') return <ClaimInvite t={t} lang={lang} inviteKey={inviteKey!} onRejoin={() => setMode('rejoin')} onDone={openSession} />;
@@ -1453,7 +1598,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
         </div>
         {chain !== null && <p className={`hist-chain ${chain ? 'ok' : 'err'}`}>{chain ? t.chainOk : t.chainBad}</p>}
         {hist.length > 0
-          ? <Timeline events={[...hist].reverse()} t={t} newSeq={newSeq} />
+          ? <Timeline events={[...hist].reverse()} t={t} newSeq={newSeq} onDoc={openDoc} />
           : <p className="hint">{t.histEmpty}</p>}
         {/* Destructive, so it lives at the bottom and stays visually quiet. */}
         <div className="btnrow hist-erase">
@@ -1715,20 +1860,93 @@ function ProofChecker({ t }: { t: Record<string, string> }) {
   );
 }
 
-// Read-only caseworker/NGO view, opened via QR link ?id=...&share=...
-function Caseworker({ t, anonId, share }: { t: Record<string, string>; anonId: string; share: string }) {
+// The way in for someone helping: counselling service, NGO, lawyer. The About
+// page promises a share code can be handed over "as a link or typed out", so
+// typing it has to work somewhere. Nothing is stored: the code lives in this
+// component's state for the length of the visit and never in localStorage.
+function HelperEntry({ t, onOpen, onCancel }: {
+  t: Record<string, string>; onOpen: (id: string, share: string) => void; onCancel: () => void;
+}) {
+  const [id, setId] = useState('');
+  const [code, setCode] = useState('');
+  const [link, setLink] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  // Accept a pasted link in any field: people paste what they were sent.
+  const fromLink = (s: string) => {
+    try {
+      const u = new URL(s.trim());
+      const a = u.searchParams.get('id'), b = u.searchParams.get('share');
+      return a && b ? { a, b } : null;
+    } catch { return null; }
+  };
+
+  const open = async (anonId: string, share: string) => {
+    setErr(''); setBusy(true);
+    const r = await fetch(`/api/case/${encodeURIComponent(anonId)}?share=${encodeURIComponent(share)}`);
+    setBusy(false);
+    if (r.ok) onOpen(anonId, share); else setErr(t.helperBad);
+  };
+
+  const submit = () => {
+    const l = fromLink(link) || fromLink(id) || fromLink(code);
+    if (l) return open(l.a, l.b);
+    const a = id.trim().toUpperCase(), b = code.trim().toUpperCase();
+    if (!a || !b) { setErr(t.helperBad); return; }
+    open(a, b);
+  };
+
+  return (
+    <div className="card">
+      <h3>{t.helperTitle}</h3>
+      <p className="hint">{t.helperHint}</p>
+      <label>{t.anonId}</label>
+      <input value={id} onChange={e => setId(e.target.value)} placeholder={t.helperIdPh} autoCapitalize="characters" />
+      <label>{t.shareCode}</label>
+      <input value={code} onChange={e => setCode(e.target.value)} placeholder={t.helperCodePh} autoCapitalize="characters"
+        onKeyDown={e => { if (e.key === 'Enter') submit(); }} />
+      <label>{t.helperPaste}</label>
+      <input value={link} onChange={e => setLink(e.target.value)} placeholder="https://…/?id=…&share=…"
+        onKeyDown={e => { if (e.key === 'Enter') submit(); }} />
+      <div className="btnrow">
+        <button className="primary" onClick={submit} disabled={busy}>{t.helperOpen}</button>
+        <button className="ghost" onClick={onCancel}>{t.back}</button>
+      </div>
+      {err && <p className="err">{err}</p>}
+    </div>
+  );
+}
+
+// Read-only caseworker/NGO view: opened from a ?id=&share= link or from
+// HelperEntry. Consent covers the whole case, so documents, the JSON dossier
+// and the appointment calendar are all reachable here — all authenticated with
+// the share code and saved as files, never opened as credential-bearing URLs.
+function Caseworker({ t, anonId, share, onLeave }: {
+  t: Record<string, string>; anonId: string; share: string; onLeave: () => void;
+}) {
   const [events, setEvents] = useState<any[]>([]);
   const [appts, setAppts] = useState<Appt[]>([]);
   const [chain, setChain] = useState<null | boolean>(null);
   const [err, setErr] = useState('');
+  const q = `share=${encodeURIComponent(share)}`;
+  const openDoc = (seq: number, name: string) =>
+    saveUrl(`/api/case/${anonId}/doc/${seq}?${q}`, name || `${anonId}-${seq}`, {}, anonId)
+      .catch(() => setErr(t.saveFailed));
+  const exportCase = () =>
+    saveUrl(`/api/export/${anonId}?${q}`, `${anonId}-export.json`, {}, anonId)
+      .catch(() => setErr(t.saveFailed));
+  const downloadIcs = () =>
+    saveUrl(`/api/appointments/${anonId}/calendar.ics?${q}`, `${anonId}-appointments.ics`, {}, anonId)
+      .catch(() => setErr(t.saveFailed));
   useEffect(() => {
     (async () => {
-      const r = await fetch(`/api/case/${anonId}?share=${share}`);
+      const r = await fetch(`/api/case/${anonId}?${q}`);
       if (!r.ok) { setErr((await r.json()).error); return; }
       setEvents((await r.json()).events);
       const a = await fetch(`/api/audit/${anonId}`);
       if (a.ok) setChain((await a.json()).chain_intact);
-      const ap = await fetch(`/api/appointments/${anonId}?share=${share}`);
+      const ap = await fetch(`/api/appointments/${anonId}?${q}`);
       if (ap.ok) setAppts(await ap.json());
     })();
   }, [anonId, share]);
@@ -1748,10 +1966,12 @@ function Caseworker({ t, anonId, share }: { t: Record<string, string>; anonId: s
           ))}
         </>
       )}
-      {events.length > 0 && <Timeline events={events} t={t} />}
-      {events.length > 0 && (
-        <a href={`/api/export/${anonId}?share=${share}`} target="_blank" rel="noreferrer">{t.exportBtn}</a>
-      )}
+      {events.length > 0 && <Timeline events={[...events].reverse()} t={t} onDoc={openDoc} />}
+      <div className="btnrow">
+        {events.length > 0 && <button onClick={exportCase}>{t.exportBtn}</button>}
+        {appts.some(a => !a.done) && <button onClick={downloadIcs}>{t.icsBtn}</button>}
+        <button className="ghost" onClick={onLeave}>{t.helperLeave}</button>
+      </div>
     </div>
   );
 }
@@ -2068,33 +2288,6 @@ function AddCenter({ t, anonId, token, pos, locate, onAdded, onCancel }: {
   );
 }
 
-function Centers({ t }: { t: Record<string, string> }) {
-  const [rows, setRows] = useState<Center[]>([]);
-  useEffect(() => { fetch('/api/centers').then(r => r.json()).then(setRows); }, []);
-  return (
-    <div className="card">
-      <div className="tbl-scroll">
-        <table>
-          <thead><tr><th>CC</th><th>{t.center}</th><th>{t.status}</th><th>Operator</th></tr></thead>
-          <tbody>{rows.map(c => (
-            <tr key={c.id} title={c.notes}>
-              <td>{c.country}</td>
-              <td>
-                {c.name}
-                {/* facilities added by people on the ground are marked until
-                    staff or three independent visitors confirm them */}
-                {c.status === 'proposed' && <span className="chip warn" style={{ marginInlineStart: 6 }}>{t.centerProposed}</span>}
-              </td>
-              <td><span className={`pill ${c.type === 'detention' ? 'detention' : c.type === 'reception' ? 'reception' : ''}`}>{c.type}</span></td>
-              <td>{c.operator}</td>
-            </tr>))}</tbody>
-        </table>
-      </div>
-      <p className="hint">{t.centerProposedHint}</p>
-    </div>
-  );
-}
-
 // Safeguards, stated openly: an anonymous register CAN be spammed, so we
 // publish what is done about it and what the current counts are. Hiding the
 // problem would make the public figures less trustworthy, not more.
@@ -2115,6 +2308,16 @@ function Integrity({ t }: { t: Record<string, string> }) {
         ))}
       </div>
       <p className="hint">{t.trustLegend}</p>
+      {/* The About page says the unweighted figures are published too, so the
+          filter itself can be audited — here is the door to them. */}
+      {d.counted != null && (
+        <p className="hint">
+          {d.counted}/{d.total} ·{' '}
+          <a href="/api/stats?include=all" target="_blank" rel="noreferrer">/api/stats?include=all</a>
+          {' · '}
+          <a href="/api/integrity" target="_blank" rel="noreferrer">/api/integrity</a>
+        </p>
+      )}
       {d.safeguards?.map((s: string) => <div key={s} className="hint mono">- {s}</div>)}
       <p className="hint">{d.privacy_note}</p>
     </div>
@@ -2146,6 +2349,62 @@ function Help() {
           <div><a href={a.url} target="_blank" rel="noreferrer">{a.url}</a> · <a href={`tel:${a.phone.replace(/ /g, '')}`}>{a.phone}</a></div>
         </div>
       ))}
+    </div>
+  );
+}
+
+// Staff tool: review facilities that people added from the app. The About page
+// promises staff can confirm them; without this the promise depended on curl.
+// Uses the same staff key as the sticker batches (stored locally, never sent
+// anywhere but /api/centers/:id/review).
+function ReviewTool({ t }: { t: Record<string, string> }) {
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState<Center[]>([]);
+  const [staffKey, setStaffKey] = useState(localStorage.getItem('staff_key') || '');
+  const [msg, setMsg] = useState('');
+  const load = () => fetch('/api/centers').then(r => r.json())
+    .then((cs: Center[]) => setRows(cs.filter(c => c.status === 'proposed')));
+  useEffect(() => { if (open) load(); }, [open]);
+
+  const review = async (id: number, approve: boolean) => {
+    setMsg('');
+    if (!staffKey.trim()) { setMsg(t.staffKeyMissing); return; }
+    localStorage.setItem('staff_key', staffKey.trim());
+    const r = await fetch(`/api/centers/${id}/review`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Staff-Key': staffKey.trim() },
+      body: JSON.stringify({ approve }),
+    });
+    if (r.ok) { setMsg(t.reviewDone); load(); }
+    else setMsg(r.status === 401 ? t.staffKeyMissing : (await r.json()).error);
+  };
+
+  return (
+    <div className="card">
+      <div className="btnrow" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <h3 style={{ margin: 0 }}>{t.reviewTitle}</h3>
+        <button className="sm ghost" onClick={() => setOpen(o => !o)}>{open ? t.hide : t.load}</button>
+      </div>
+      {open && (
+        <>
+          <p className="hint">{t.reviewHint}</p>
+          <label>{t.staffKey}</label>
+          <input value={staffKey} onChange={e => setStaffKey(e.target.value)} placeholder={t.staffKeyHint} />
+          {rows.length === 0 && <p className="hint">{t.reviewNone}</p>}
+          {rows.map(c => (
+            <div key={c.id} className="appt">
+              <div>
+                <b>{c.name}</b>
+                <div className="hint">{t['ck_' + c.type] || c.type} · {c.country} · {c.confirmations || 0} {t.reviewConfirms}</div>
+              </div>
+              <div className="btnrow">
+                <button className="sm" onClick={() => review(c.id, true)}>{t.reviewApprove}</button>
+                <button className="sm ghost danger-text" onClick={() => review(c.id, false)}>{t.reviewReject}</button>
+              </div>
+            </div>
+          ))}
+          {msg && <p className={msg === t.reviewDone ? 'ok' : 'err'}>{msg}</p>}
+        </>
+      )}
     </div>
   );
 }

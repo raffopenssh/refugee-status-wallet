@@ -51,6 +51,7 @@ type Keys =
   | 'centerAdded' | 'centerProposed' | 'centerProposedHint' | 'centerConfirmBtn' | 'centerConfirmed'
   | 'centerNeedGps' | 'centerNotThere' | 'ck_reception' | 'ck_detention' | 'ck_federal_care'
   | 'ck_private' | 'ck_other' | 'about' | 'nearbyM' | 'centerSearch'
+  | 'overview' | 'facility' | 'allFacilities' | 'allKinds' | 'facilityNone' | 'dirTitle' | 'dirHint'
   // saving files to the phone (gallery/downloads) vs. sharing them onwards
   | 'saveToGallery' | 'saveToPhotos' | 'shareFile' | 'savedToDownloads'
   | 'savedToDevice' | 'savedShared' | 'saveFailed' | 'cardCaption' | 'cardNote'
@@ -65,6 +66,12 @@ type Keys =
   | 'rcWithGps' | 'rcNoGps' | 'justNow' | 'histEmpty' | 'refresh'
   | 'ev_registered' | 'ev_document' | 'ev_appointment' | 'ev_consent'
   | 'ev_erased' | 'ev_center_proposed'
+  // helper/NGO entry point for a share code, and document download
+  | 'helperBtn' | 'helperTitle' | 'helperHint' | 'helperIdPh' | 'helperCodePh'
+  | 'helperOpen' | 'helperBad' | 'helperLeave' | 'helperPaste' | 'docOpen'
+  // staff review of community-proposed facilities
+  | 'reviewTitle' | 'reviewHint' | 'reviewNone' | 'reviewApprove' | 'reviewReject'
+  | 'reviewConfirms' | 'reviewDone'
 
 const en: Record<Keys, string> = {
   title: 'refugeestatus.eu', tagline: 'Anonymous, tamper-evident tracking of refugee whereabouts. Nobody sees your details without your permission.',
@@ -211,6 +218,9 @@ const en: Record<Keys, string> = {
   ck_reception: 'Reception centre', ck_detention: 'Detention / police custody',
   ck_federal_care: 'Federal or state care facility', ck_private: 'Private quarters, hotel, hostel',
   ck_other: 'Something else',
+  overview: 'Facilities & figures', facility: 'Facility', allFacilities: 'All facilities', allKinds: 'All kinds',
+  facilityNone: 'not stated', dirTitle: 'All known facilities',
+  dirHint: 'Every facility in the register, with how many counted cases report from it. Search matches name, place and operator.',
   about: 'About', nearbyM: 'nearby', centerSearch: 'Search facility',
   saveToGallery: 'Save to my phone', saveToPhotos: 'Save to Photos',
   shareFile: 'Send to someone', savedToDownloads: 'Saved to your Downloads folder — it is in your Files and Gallery app.',
@@ -244,6 +254,16 @@ const en: Record<Keys, string> = {
   refresh: 'Refresh',
   ev_registered: 'Case created', ev_document: 'Document', ev_appointment: 'Appointment',
   ev_consent: 'Share code', ev_erased: 'Private data erased', ev_center_proposed: 'Facility proposed',
+  helperBtn: 'I have a share code',
+  helperTitle: 'Open a case with a share code',
+  helperHint: 'For counselling services, NGOs and lawyers. The person creates the code in their own app and gives it to you. Access is read-only, expires, is logged for them, and can be revoked at any time.',
+  helperIdPh: 'Anonymous ID (RS-XXXX-XXXX)', helperCodePh: 'Share code (SHARE-XX-XXXX)',
+  helperOpen: 'Open case', helperBad: 'Unknown, expired or revoked share code.',
+  helperLeave: 'Close case', helperPaste: 'Or paste the link you were given',
+  docOpen: 'Open document',
+  reviewTitle: 'Proposed facilities', reviewHint: 'Facilities added by users. Approve what exists, reject what does not. Needs a staff key.',
+  reviewNone: 'Nothing waiting for review.', reviewApprove: 'Approve', reviewReject: 'Reject',
+  reviewConfirms: 'confirmations', reviewDone: 'Reviewed',
 };
 
 const de: Record<Keys, string> = {
@@ -407,6 +427,16 @@ const deExtra: Partial<Record<Keys, string>> = {
   refresh: 'Aktualisieren',
   ev_registered: 'Fall angelegt', ev_document: 'Dokument', ev_appointment: 'Termin',
   ev_consent: 'Freigabecode', ev_erased: 'Private Daten gelöscht', ev_center_proposed: 'Einrichtung vorgeschlagen',
+  helperBtn: 'Ich habe einen Freigabecode',
+  helperTitle: 'Fall mit Freigabecode öffnen',
+  helperHint: 'Für Beratungsstellen, NGOs und Anwält:innen. Die betroffene Person erzeugt den Code in ihrer App und gibt ihn dir. Der Zugriff ist schreibgeschützt, läuft ab, wird ihr protokolliert und kann jederzeit widerrufen werden.',
+  helperIdPh: 'Anonyme Nummer (RS-XXXX-XXXX)', helperCodePh: 'Freigabecode (SHARE-XX-XXXX)',
+  helperOpen: 'Fall öffnen', helperBad: 'Unbekannter, abgelaufener oder widerrufener Freigabecode.',
+  helperLeave: 'Fall schließen', helperPaste: 'Oder erhaltenen Link einfügen',
+  docOpen: 'Dokument öffnen',
+  reviewTitle: 'Vorgeschlagene Einrichtungen', reviewHint: 'Von Nutzer:innen eingetragene Einrichtungen. Bestätigen, was existiert; ablehnen, was nicht. Erfordert einen Staff-Key.',
+  reviewNone: 'Nichts zu prüfen.', reviewApprove: 'Bestätigen', reviewReject: 'Ablehnen',
+  reviewConfirms: 'Bestätigungen', reviewDone: 'Geprüft',
 };
 Object.assign(de, deExtra);
 
@@ -905,6 +935,9 @@ Object.assign(de, {
   ck_reception: 'Aufnahmeeinrichtung', ck_detention: 'Haft / Polizeigewahrsam',
   ck_federal_care: 'Bundes- oder Landesbetreuungseinrichtung', ck_private: 'Privatunterkunft, Hotel, Hostel',
   ck_other: 'Etwas anderes',
+  overview: 'Einrichtungen & Zahlen', facility: 'Einrichtung', allFacilities: 'Alle Einrichtungen', allKinds: 'Alle Arten',
+  facilityNone: 'keine Angabe', dirTitle: 'Alle bekannten Einrichtungen',
+  dirHint: 'Alle Einrichtungen im Register, mit der Zahl der gezählten Fälle, die sich von dort melden. Die Suche erfasst Name, Ort und Betreiber.',
   about: 'Über die App', nearbyM: 'in der Nähe', centerSearch: 'Einrichtung suchen',
 } satisfies Partial<Record<Keys, string>>);
 Object.assign(ar, {
@@ -931,6 +964,9 @@ Object.assign(ar, {
   ck_reception: 'مركز استقبال', ck_detention: 'احتجاز / توقيف لدى الشرطة',
   ck_federal_care: 'منشأة رعاية اتحادية أو تابعة للولاية', ck_private: 'سكن خاص، فندق، نُزُل',
   ck_other: 'شيء آخر',
+  overview: 'المنشآت والأرقام', facility: 'المنشأة', allFacilities: 'كل المنشآت', allKinds: 'كل الأنواع',
+  facilityNone: 'غير مذكور', dirTitle: 'كل المنشآت المعروفة',
+  dirHint: 'كل المنشآت في السجل مع عدد الحالات المحتسبة التي تُبلّغ منها. البحث يشمل الاسم والمكان والمشغّل.',
   about: 'حول التطبيق', nearbyM: 'قريب', centerSearch: 'ابحث عن منشأة',
 } satisfies Partial<Record<Keys, string>>);
 Object.assign(fa, {
@@ -957,6 +993,9 @@ Object.assign(fa, {
   ck_reception: 'مرکز پذیرش', ck_detention: 'بازداشت / بازداشتگاه پلیس',
   ck_federal_care: 'مرکز مراقبت فدرال یا ایالتی', ck_private: 'محل اقامت خصوصی، هتل، مهمان‌خانه',
   ck_other: 'چیز دیگر',
+  overview: 'مراکز و ارقام', facility: 'مرکز', allFacilities: 'همه مراکز', allKinds: 'همه انواع',
+  facilityNone: 'ذکر نشده', dirTitle: 'همه مراکز شناخته‌شده',
+  dirHint: 'همه مراکز ثبت‌شده، همراه با تعداد پرونده‌های شمرده‌شده‌ای که از آنجا گزارش می‌دهند. جست‌وجو نام، مکان و بهره‌بردار را در بر می‌گیرد.',
   about: 'درباره', nearbyM: 'نزدیک', centerSearch: 'جست‌وجوی مرکز',
 } satisfies Partial<Record<Keys, string>>);
 Object.assign(so, {
@@ -983,6 +1022,9 @@ Object.assign(so, {
   ck_reception: 'Xarunta soo dhaweynta', ck_detention: 'Xabsi / xarunta booliska',
   ck_federal_care: 'Xarun daryeel oo federaal ah ama gobol', ck_private: 'Guri gaar ah, hotel, hostel',
   ck_other: 'Wax kale',
+  overview: 'Xarumaha & tirooyinka', facility: 'Xarunta', allFacilities: 'Dhammaan xarumaha', allKinds: 'Dhammaan noocyada',
+  facilityNone: 'lama sheegin', dirTitle: 'Dhammaan xarumaha la yaqaan',
+  dirHint: 'Dhammaan xarumaha diiwaanka, iyo tirada kiisaska la tiriyay ee halkaas ka soo sheega. Raadinta waxay ku shaqaysaa magaca, goobta iyo maamulaha.',
   about: 'Ku saabsan', nearbyM: 'agagaarka', centerSearch: 'Raadi xarun',
 } satisfies Partial<Record<Keys, string>>);
 Object.assign(ps, {
@@ -1009,6 +1051,9 @@ Object.assign(ps, {
   ck_reception: 'د استقبال مرکز', ck_detention: 'توقیف / د پولیسو بندي ځای',
   ck_federal_care: 'فدرالي یا ایالتي پاملرنې مرکز', ck_private: 'شخصي استوګنځی، هوټل، هاسټل',
   ck_other: 'بل څه',
+  overview: 'مرکزونه او شمېرې', facility: 'مرکز', allFacilities: 'ټول مرکزونه', allKinds: 'ټول ډولونه',
+  facilityNone: 'نه دی ښودل شوی', dirTitle: 'ټول پېژندل شوي مرکزونه',
+  dirHint: 'د راجستر ټول مرکزونه، له هغه شمېر شمېرل شویو دوسیو سره چې له هغه ځایه راپور ورکوي. پلټنه نوم، ځای او چلوونکی رانغاړي.',
   about: 'په اړه', nearbyM: 'نږدې', centerSearch: 'مرکز ولټوه',
 } satisfies Partial<Record<Keys, string>>);
 Object.assign(fr, {
@@ -1035,6 +1080,9 @@ Object.assign(fr, {
   ck_reception: 'Centre d’accueil', ck_detention: 'Rétention / garde à vue',
   ck_federal_care: 'Structure d’accueil fédérale ou régionale', ck_private: 'Logement privé, hôtel, auberge',
   ck_other: 'Autre chose',
+  overview: 'Établissements et chiffres', facility: 'Établissement', allFacilities: 'Tous les établissements', allKinds: 'Tous les types',
+  facilityNone: 'non indiqué', dirTitle: 'Tous les établissements connus',
+  dirHint: 'Tous les établissements du registre, avec le nombre de dossiers comptés qui s’y déclarent. La recherche porte sur le nom, le lieu et l’exploitant.',
   about: 'À propos', nearbyM: 'à proximité', centerSearch: 'Chercher un établissement',
 } satisfies Partial<Record<Keys, string>>);
 Object.assign(uk, {
@@ -1061,6 +1109,9 @@ Object.assign(uk, {
   ck_reception: 'Центр прийому', ck_detention: 'Затримання / поліцейський арешт',
   ck_federal_care: 'Федеральний або земельний центр опіки', ck_private: 'Приватне житло, готель, хостел',
   ck_other: 'Щось інше',
+  overview: 'Заклади та цифри', facility: 'Заклад', allFacilities: 'Усі заклади', allKinds: 'Усі типи',
+  facilityNone: 'не вказано', dirTitle: 'Усі відомі заклади',
+  dirHint: 'Усі заклади в реєстрі та кількість зарахованих справ, які звідти звітують. Пошук враховує назву, місце й оператора.',
   about: 'Про застосунок', nearbyM: 'поруч', centerSearch: 'Пошук закладу',
 } satisfies Partial<Record<Keys, string>>);
 

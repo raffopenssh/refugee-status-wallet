@@ -337,7 +337,6 @@ function StartHint({ t, onOpen, onHelper, onDismiss }: { t: Record<string, strin
   };
   return (
     <div className="starthint">
-      <button className="sh-x ghost sm" onClick={dismiss} aria-label={t.notNow}><CloseIcon /></button>
       <div className="sh-body">
         <b>{has ? t.continueCase : t.startHintTitle}</b>
         <p>{has ? t.accessHint : t.startHintBody}</p>
@@ -348,6 +347,7 @@ function StartHint({ t, onOpen, onHelper, onDismiss }: { t: Record<string, strin
             needs an answer here, not only a link somebody may not have sent. */}
         <button className="ghost sh-helper" onClick={onHelper}>{t.helperBtn}</button>
       </div>
+      <button className="sh-x ghost sm" onClick={dismiss} aria-label={t.notNow}><CloseIcon /></button>
     </div>
   );
 }
@@ -702,12 +702,14 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
                   {/* card view has a full row of width: less shortening than the table */}
                   <CenterTag t={t} name={r.center} type={r.center_type} hideEmpty budget={34} />
                   <TrustChip t={t} tier={r.trust} />
-                  <Spark act={r.activity} from={r.activity[0]?.[0] || r.last_seen || ''} />
                 </div>
                 <div className="caseitem-facts">
-                  <span>{t.days}: <b className={r.days_in_system > 180 ? 'days-bad' : ''}>{r.days_in_system}</b></span>
-                  {r.days_held > 0 && <span>{t.daysHeld}: <b className={r.days_held > 90 ? 'days-bad' : ''}>{r.days_held}</b></span>}
-                  <span>{t.lastSeen}: <b>{fmt(r.last_seen)}</b></span>
+                  <span className="facts-list">
+                    <span>{t.days}: <b className={r.days_in_system > 180 ? 'days-bad' : ''}>{r.days_in_system}</b></span>
+                    {r.days_held > 0 && <span>{t.daysHeld}: <b className={r.days_held > 90 ? 'days-bad' : ''}>{r.days_held}</b></span>}
+                    <span>{t.lastSeen}: <b>{fmt(r.last_seen)}</b></span>
+                  </span>
+                  <Spark act={r.activity} from={r.activity[0]?.[0] || r.last_seen || ''} />
                 </div>
                 {open === r.anon_id && (
                   <div className="caseitem-detail" onClick={e => e.stopPropagation()}>

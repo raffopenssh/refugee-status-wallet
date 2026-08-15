@@ -358,21 +358,50 @@ tr.detail-row td { background: var(--surface-2); padding: 14px; }
 .ctag-none { font-size: 12px; }
 .ctag-cell { max-width: 190px; }
 
-/* --- facility directory ("Facilities & figures") ------------------------
-   One row per known facility: name, kind, operator, and the counted cases
-   reporting from it. Replaces the old separate table + bar chart. */
-.dirlist { display: flex; flex-direction: column; gap: 2px; }
+/* --- facility directory ("Centers") -------------------------------------
+   A real table, aligned on a shared grid: name | kind | operator | cases |
+   avg days. Names are truncated (shortCenter shortens the generic compound,
+   CSS catches the rest) so the numeric columns stay where the eye expects
+   them — a column of figures that jitters row to row cannot be scanned. */
+.dirlist { display: flex; flex-direction: column; }
 .diritem {
-  display: grid; grid-template-columns: minmax(0, 1.3fr) auto minmax(160px, 1fr);
-  align-items: center; gap: 10px 14px;
-  padding: 10px 4px; border-bottom: 1px solid var(--line-soft);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px minmax(0, 128px) 92px 62px;
+  align-items: center; gap: 0 14px;
+  padding: 9px 6px; border-bottom: 1px solid var(--line-soft);
+  border-radius: var(--r-sm);
 }
 .diritem:last-child { border-bottom: 0; }
-.dir-main { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.dir-name { overflow-wrap: break-word; font-weight: 500; font-size: 13.5px; }
-.dir-meta { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
-.dir-op { color: var(--muted); font-size: 12px; overflow-wrap: break-word; }
-.dir-bar { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.dirlist .diritem:not(.dirhead):hover { background: var(--surface-2); }
+.dirhead {
+  border-bottom: 1px solid var(--line);
+  color: var(--faint); font-weight: 700; font-size: 11px;
+  text-transform: uppercase; letter-spacing: 0.06em;
+  padding-bottom: 8px;
+}
+.dirhead:hover { background: none; }
+.dir-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: 500; font-size: 13.5px;
+}
+.dir-name .chip { margin-inline-start: 6px; }
+.dir-kind { min-width: 0; }
+/* the kind pill must never run into the operator column; the label is its own
+   element so text-overflow has a block to work on */
+.dir-kind .pill { max-width: 100%; overflow: hidden; }
+.dir-kind .pill::before { flex: none; }
+.pill-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dir-op {
+  color: var(--muted); font-size: 12px;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dir-num { text-align: end; font-variant-numeric: tabular-nums; font-size: 13px; }
+/* cases: the bar lives behind the figure, so the figure keeps its column */
+.dir-cases { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.dir-cases .bar { flex: 1; min-width: 24px; }
+.dir-cases b { min-width: 18px; text-align: end; font-weight: 600; }
+.dir-zero { color: var(--faint); font-weight: 400; }
+.dir-avg { color: var(--muted); }
 
 /* --- mobile case list (replaces the table on phones) -------------------- */
 .caselist { display: flex; flex-direction: column; gap: 8px; }
@@ -702,8 +731,22 @@ button.busy::after {
   .detail-flex { flex-direction: column; }
   .detail-qr { max-width: none; }
   .ctag { max-width: 100%; }
-  .diritem { grid-template-columns: 1fr; gap: 6px; padding: 12px 2px; }
-  .dir-bar { gap: 8px; }
+  /* phones: one facility per stacked block — name, then kind + operator,
+     then the figures with their labels spelled out (no header row to carry
+     the meaning up there) */
+  .diritem {
+    grid-template-columns: 1fr auto;
+    gap: 7px 10px; padding: 12px 2px;
+  }
+  .dir-name { grid-column: 1 / -1; white-space: normal; overflow: visible; }
+  .dir-kind { grid-column: 1; }
+  .dir-op { grid-column: 2; text-align: end; }
+  .dir-cases { grid-column: 1; justify-content: flex-start; gap: 8px; }
+  .dir-cases .bar { order: 3; flex: 0 1 90px; }
+  .dir-cases b { order: 1; min-width: 0; }
+  .dir-cases .dir-lbl { order: 2; }
+  .dir-avg { grid-column: 2; }
+  .dir-lbl { color: var(--muted); font-size: 12px; font-weight: 400; margin-inline-start: 4px; }
   .btnrow > button, .btnrow > .filebtn { flex: 1 1 auto; }
 
   /* nav becomes a floating bottom tab bar */

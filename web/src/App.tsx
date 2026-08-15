@@ -139,7 +139,12 @@ function eventLabel(e: any, t: Record<string, string>) {
 function eventNote(e: any) {
   if (!e.note) return null;
   const m = e.kind === 'appointment' && /^(.*) due (\d{4}-\d{2}-\d{2}T[\d:.]+Z?)$/.exec(e.note);
-  return m ? `${m[1]} — ${fmtT(m[2])}` : e.note;
+  if (m) return `${m[1]} — ${fmtT(m[2])}`;
+  // "share code issued, expires 2026-09-14T14:05:40.315Z" is machine text; the
+  // date is the only part a reader cares about, so show it in their locale.
+  const c = e.kind === 'consent' && /^(share code issued, expires )(\S+)$/.exec(e.note);
+  if (c) return `${c[1]}${fmtT(c[2])}`;
+  return e.note;
 }
 
 function Timeline({ events, t, newSeq, onDoc }: {
@@ -498,24 +503,43 @@ function Overview({ t }: { t: Record<string, string> }) {
           )}
         </div>
         <div className="dirlist">
+          {/* header row: same grid as the items, so every column lines up */}
+          {!narrow && (
+            <div className="diritem dirhead">
+              <span>{t.facility}</span>
+              <span>{t.centerKind}</span>
+              <span>{t.operator}</span>
+              <span className="dir-num">{t.cases}</span>
+              <span className="dir-num">{t.avgDays}</span>
+            </div>
+          )}
           {dir.map(c => (
             <div key={c.id} className="diritem">
-              <div className="dir-main">
-                <span className="dir-name" title={c.notes}>{c.name}</span>
+              <span className="dir-name" title={c.notes ? `${c.name} \u2014 ${c.notes}` : c.name}>
+                {narrow ? c.name : shortCenter(c.name, 40)}
                 {/* facilities added by people on the ground stay marked until
                     staff or three independent visitors confirm them */}
                 {c.status === 'proposed' && <span className="chip warn">{t.centerProposed}</span>}
-              </div>
-              <div className="dir-meta">
-                <span className={`pill ${c.type === 'detention' ? 'detention' : c.type === 'reception' ? 'reception' : ''}`}>{t['ck_' + c.type] || c.type}</span>
-                <span className="dir-op">{c.country}{c.operator ? ` · ${c.operator}` : ''}</span>
-              </div>
-              {c.agg
-                ? <div className="dir-bar">
-                    <Bar frac={c.agg.cases / maxCases} color={c.type === 'detention' ? SCOL.detention : c.type === 'reception' ? SCOL.reception : NEUTRAL} />
-                    <span className="stat-n">{c.agg.cases} {t.cases.toLowerCase()} · {c.agg.avg_days ?? '—'} {t.avgDays.toLowerCase()}</span>
-                  </div>
-                : <div className="dir-bar"><span className="hint">{narrow ? '0' : `0 ${t.cases.toLowerCase()}`}</span></div>}
+              </span>
+              <span className="dir-kind">
+                {/* short label in the column, full sentence in the tooltip —
+                   "Bundes- oder Landesbetreuungseinrichtung" is not a column */}
+                <span className={`pill ${c.type === 'detention' ? 'detention' : c.type === 'reception' ? 'reception' : ''}`}
+                  title={t['ck_' + c.type] || c.type}>
+                  <span className="pill-t">{t['cs_' + c.type] || t['ck_' + c.type] || c.type}</span>
+                </span>
+              </span>
+              <span className="dir-op" title={c.operator || ''}>{c.country}{c.operator ? ` \u00b7 ${c.operator}` : ''}</span>
+              <span className="dir-num dir-cases">
+                {/* the bar sits behind the number, not in its own column: it is
+                    a comparison aid, not data of its own */}
+                <Bar frac={(c.agg?.cases || 0) / maxCases} color={c.type === 'detention' ? SCOL.detention : c.type === 'reception' ? SCOL.reception : NEUTRAL} />
+                <b className={c.agg ? '' : 'dir-zero'}>{c.agg?.cases || 0}</b>
+                {narrow && <span className="dir-lbl">{t.cases}</span>}
+              </span>
+              <span className="dir-num dir-avg">
+                {c.agg?.avg_days ?? '\u2014'}{narrow && <span className="dir-lbl">{t.avgDays}</span>}
+              </span>
             </div>
           ))}
           {!dir.length && <p className="hint">{t.none}</p>}
@@ -2394,7 +2418,7 @@ function ReviewTool({ t }: { t: Record<string, string> }) {
             <div key={c.id} className="appt">
               <div>
                 <b>{c.name}</b>
-                <div className="hint">{t['ck_' + c.type] || c.type} · {c.country} · {c.confirmations || 0} {t.reviewConfirms}</div>
+                <div className="hint">{t['ck_' + c.type] || c.type} · {c.country} · {t.reviewConfirms}: {c.confirmations || 0}</div>
               </div>
               <div className="btnrow">
                 <button className="sm" onClick={() => review(c.id, true)}>{t.reviewApprove}</button>

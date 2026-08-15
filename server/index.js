@@ -26,6 +26,20 @@ function auth(req) {
   return row ? row.anon_id : null;
 }
 
+// --- PIN hashing: scrypt with per-case salt (short numeric PINs must never sit in a
+// fast-hash rainbow table; scrypt N=16384 makes offline guessing expensive) ---
+function hashPin(pin, salt = crypto.randomBytes(16).toString('hex')) {
+  const h = crypto.scryptSync(String(pin), salt, 32, { N: 16384, r: 8, p: 1 }).toString('hex');
+  return `${salt}:${h}`;
+}
+function verifyPin(pin, stored) {
+  if (!stored) return false;
+  const [salt, h] = stored.split(':');
+  const cand = crypto.scryptSync(String(pin), salt, 32, { N: 16384, r: 8, p: 1 }).toString('hex');
+  return crypto.timingSafeEqual(Buffer.from(h, 'hex'), Buffer.from(cand, 'hex'));
+}
+const newPin = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+
 // --- Registration: returns anon id + one-time-shown secret token ---
 // Rate-limited per IP: registering is cheap for a person, expensive for a spammer.
 const regHits = new Map(); // ip -> [timestamps]
@@ -42,11 +56,51 @@ app.post('/api/register', (req, res) => {
   if (rateLimited(req.ip)) return res.status(429).json({ error: 'too many registrations, try again later' });
   const anon_id = randId();
   const token = crypto.randomBytes(24).toString('base64url');
+  // rejoin key: goes into the personal link / QR code. Alone it is useless —
+  // it must be combined with the 6-digit PIN to recover the case.
+  const rejoin_key = crypto.randomBytes(12).toString('base64url');
+  const pin = /^\d{6}$/.test(String(req.body?.pin || '')) ? String(req.body.pin) : newPin();
   const created_at = new Date().toISOString();
-  db.prepare('INSERT INTO cases (anon_id, token_hash, created_at, lang) VALUES (?,?,?,?)')
-    .run(anon_id, sha256(token), created_at, req.body?.lang || 'en');
+  db.prepare('INSERT INTO cases (anon_id, token_hash, created_at, lang, pin_hash, rejoin_hash) VALUES (?,?,?,?,?,?)')
+    .run(anon_id, sha256(token), created_at, req.body?.lang || 'en', hashPin(pin), sha256(rejoin_key));
   appendEvent({ anon_id, kind: 'registered', status: 'unknown', note: null });
-  res.json({ anon_id, token, created_at });
+  res.json({ anon_id, token, pin, rejoin_key, created_at });
+});
+
+// --- Rejoin: personal link/QR (rejoin key) + 6-digit PIN -> fresh session token.
+// The old token stays valid (other devices keep working); we never store PINs
+// or keys in plain. 5 wrong PINs lock the rejoin path for 15 minutes.
+const pinFails = new Map(); // rejoin_hash -> { n, until }
+app.post('/api/rejoin', (req, res) => {
+  const { key, pin } = req.body || {};
+  if (!key || !/^\d{5,6}$/.test(String(pin || ''))) return res.status(400).json({ error: 'key and 6-digit pin required' });
+  const rh = sha256(String(key));
+  const f = pinFails.get(rh);
+  if (f && f.n >= 5 && Date.now() < f.until) return res.status(429).json({ error: 'locked', retry_after_s: Math.ceil((f.until - Date.now()) / 1000) });
+  const row = db.prepare('SELECT anon_id, pin_hash FROM cases WHERE rejoin_hash=?').get(rh);
+  if (!row || !verifyPin(pin, row.pin_hash)) {
+    const cur = pinFails.get(rh) || { n: 0, until: 0 };
+    cur.n += 1; cur.until = Date.now() + 15 * 60_000;
+    pinFails.set(rh, cur);
+    return res.status(401).json({ error: 'wrong pin or link', attempts_left: Math.max(0, 5 - cur.n) });
+  }
+  pinFails.delete(rh);
+  const token = crypto.randomBytes(24).toString('base64url');
+  db.prepare('UPDATE cases SET token_hash=? WHERE anon_id=?').run(sha256(token), row.anon_id);
+  appendEvent({ anon_id: row.anon_id, kind: 'rejoin', note: 'case reopened via personal link + PIN' });
+  res.json({ anon_id: row.anon_id, token });
+});
+
+// --- Owner changes PIN or gets a fresh rejoin link (e.g. after printing a new sheet) ---
+app.post('/api/pin', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const pin = /^\d{6}$/.test(String(req.body?.pin || '')) ? String(req.body.pin) : newPin();
+  const rejoin_key = crypto.randomBytes(12).toString('base64url');
+  db.prepare('UPDATE cases SET pin_hash=?, rejoin_hash=? WHERE anon_id=?')
+    .run(hashPin(pin), sha256(rejoin_key), anon_id);
+  appendEvent({ anon_id, kind: 'pin_changed', note: 'PIN and rejoin link renewed' });
+  res.json({ pin, rejoin_key });
 });
 
 // --- Check-in: timestamp + GPS + optional center + status + note ---
@@ -59,15 +113,28 @@ app.post('/api/checkin', (req, res) => {
 });
 
 // --- Document upload (base64 JSON, kept private) ---
+// Documents are official letters about the case (Bescheide), NOT identity papers.
+const DOC_TYPES = ['bescheid', 'ladung', 'verfahrensanordnung', 'zustellung', 'karte', 'sonstiges'];
+// crude filename classifier as a fallback when the client sends no type
+function classifyDoc(name = '') {
+  const n = name.toLowerCase();
+  if (/bescheid|decision|entscheid/.test(n)) return 'bescheid';
+  if (/ladung|summon|termin|interview/.test(n)) return 'ladung';
+  if (/verfahrensanordnung|anordnung|order/.test(n)) return 'verfahrensanordnung';
+  if (/zustell|rsa|rsb|delivery/.test(n)) return 'zustellung';
+  if (/karte|card|ausweis/.test(n)) return 'karte';
+  return 'sonstiges';
+}
 app.post('/api/document', (req, res) => {
   const anon_id = auth(req);
   if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
-  const { name, mime, data } = req.body;
+  const { name, mime, data, doc_type } = req.body;
   if (!name || !data) return res.status(400).json({ error: 'name and data required' });
   const blob = Buffer.from(data, 'base64');
   if (blob.length > 5 * 1024 * 1024) return res.status(413).json({ error: 'max 5MB' });
-  const r = appendEvent({ anon_id, kind: 'document', doc_name: name, doc_mime: mime, doc_blob: blob });
-  res.json({ ok: true, ...r });
+  const type = DOC_TYPES.includes(doc_type) ? doc_type : classifyDoc(name);
+  const r = appendEvent({ anon_id, kind: 'document', doc_name: name, doc_mime: mime, doc_blob: blob, doc_type: type });
+  res.json({ ok: true, doc_type: type, ...r });
 });
 
 // --- Consent: refugee generates a share code for an NGO (default 30 days) ---
@@ -163,7 +230,7 @@ app.get('/api/case/:anonId', (req, res) => {
   }
   if (!anon_id) return res.status(403).json({ error: 'permission required (token or share code)' });
   const events = db.prepare(`
-    SELECT e.seq, e.ts, e.kind, e.status, e.lat, e.lon, e.note, e.doc_name, e.prev_hash, e.hash,
+    SELECT e.seq, e.ts, e.kind, e.status, e.lat, e.lon, e.note, e.doc_name, e.doc_type, e.prev_hash, e.hash,
            ct.name AS center
     FROM events e LEFT JOIN centers ct ON ct.id=e.center_id
     WHERE e.anon_id=? ORDER BY e.seq`).all(anon_id);
@@ -208,7 +275,7 @@ app.get('/api/export/:anonId', (req, res) => {
   if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'export');
   if (!anon_id) return res.status(403).json({ error: 'permission required' });
   const events = db.prepare(`
-    SELECT e.seq, e.ts, e.kind, e.status, e.lat, e.lon, e.note, e.doc_name, e.prev_hash, e.hash, ct.name AS center
+    SELECT e.seq, e.ts, e.kind, e.status, e.lat, e.lon, e.note, e.doc_name, e.doc_type, e.prev_hash, e.hash, ct.name AS center
     FROM events e LEFT JOIN centers ct ON ct.id=e.center_id WHERE e.anon_id=? ORDER BY e.seq`).all(anon_id);
   const doc = {
     format: 'refugeestatus.eu case export v1',
@@ -293,7 +360,7 @@ app.post('/api/erase', (req, res) => {
   const anon_id = auth(req);
   if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
   const tx = db.transaction(() => {
-    db.prepare(`UPDATE events SET lat=NULL, lon=NULL, note=NULL, doc_name=NULL, doc_mime=NULL, doc_blob=NULL WHERE anon_id=?`).run(anon_id);
+    db.prepare(`UPDATE events SET lat=NULL, lon=NULL, note=NULL, doc_name=NULL, doc_mime=NULL, doc_blob=NULL, doc_type=NULL WHERE anon_id=?`).run(anon_id);
     db.prepare('UPDATE consents SET revoked=1 WHERE anon_id=?').run(anon_id);
     db.prepare('UPDATE cases SET erased=1 WHERE anon_id=?').run(anon_id);
   });

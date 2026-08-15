@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Legal from './Legal';
 import { QRCodeSVG } from 'qrcode.react';
 import { LANGS, RTL, T, WHY, type Lang } from './i18n';
+import { decodeQrFile, scanCamera, parseRejoin } from './qr';
 import './index.css';
 
 type Tab = 'public' | 'mycase' | 'centers' | 'stats' | 'help' | 'impressum' | 'datenschutz';
@@ -46,7 +47,7 @@ function Timeline({ events, t }: { events: any[]; t: Record<string, string> }) {
           <span className="tl-dot" style={{ background: SCOL[e.status || e.kind] || '#9ca3af' }} />
           <div>
             <div className="tl-head">
-              <b>{e.kind === 'document' ? `[doc] ${e.doc_name || ''}` : e.kind === 'checkin' ? (t['st_' + e.status] || e.status) : e.kind}</b>
+              <b>{e.kind === 'document' ? `[doc] ${e.doc_type ? (t['dt_' + e.doc_type] || e.doc_type) + ' — ' : ''}${e.doc_name || ''}` : e.kind === 'checkin' ? (t['st_' + e.status] || e.status) : e.kind}</b>
               <span className="tl-ts">{fmtT(e.ts)}</span>
             </div>
             {e.center && <div className="tl-sub">{e.center}</div>}
@@ -87,7 +88,8 @@ export default function App() {
   const t = T[lang];
   const params = useMemo(() => new URLSearchParams(location.search), []);
   const shareView = !!(params.get('id') && params.get('share'));
-  const [tab, setTab] = useState<Tab>(shareView ? 'mycase' : params.get('id') ? 'mycase' : 'public');
+  const rejoinKey = params.get('rejoin') || undefined;
+  const [tab, setTab] = useState<Tab>(shareView || rejoinKey ? 'mycase' : params.get('id') ? 'mycase' : 'public');
   // follow live browser language changes while the user hasn't chosen explicitly
   useEffect(() => {
     const onChange = () => { if (!localStorage.getItem('lang')) setLangState(detectLang()); };
@@ -110,11 +112,11 @@ export default function App() {
         {(['public', 'mycase', 'centers', 'stats', 'help'] as Tab[]).map(x =>
           <button key={x} className={tab === x ? 'on' : ''} onClick={() => setTab(x)}>{t[x as 'public']}</button>)}
       </nav>
-      {tab === 'public' && <><PublicTable t={t} lang={lang} /><Why lang={lang} /></>}
+      {tab === 'public' && <><PublicTable t={t} lang={lang} onOpenCase={() => setTab('mycase')} /><Why lang={lang} /></>}
       {tab === 'stats' && <Stats t={t} />}
       {tab === 'mycase' && (shareView
         ? <Caseworker t={t} anonId={params.get('id')!} share={params.get('share')!} />
-        : <MyCase t={t} presetId={params.get('id') || undefined} />)}
+        : <MyCase t={t} lang={lang} presetId={params.get('id') || undefined} rejoinKey={rejoinKey} />)}
       {tab === 'centers' && <Centers t={t} />}
       {tab === 'help' && <Help />}
       {tab === 'impressum' && <Legal page="impressum" />}
@@ -248,7 +250,7 @@ function Stats({ t }: { t: Record<string, string> }) {
   );
 }
 
-function PublicTable({ t, lang }: { t: Record<string, string>; lang: Lang }) {
+function PublicTable({ t, lang, onOpenCase }: { t: Record<string, string>; lang: Lang; onOpenCase: () => void }) {
   const [rows, setRows] = useState<PubRow[]>([]);
   const [q, setQ] = useState('');
   const [st, setSt] = useState('');
@@ -283,7 +285,7 @@ function PublicTable({ t, lang }: { t: Record<string, string>; lang: Lang }) {
     <th className="sortable" onClick={() => clickSort(k)}>{label}{sort === k ? (dir === 1 ? ' \u2191' : ' \u2193') : ''}</th>
   );
 
-  if (adding) return <Register t={t} lang={lang} onBack={() => setAdding(false)} />;
+  if (adding) return <Register t={t} lang={lang} onBack={() => setAdding(false)} onDone={onOpenCase} />;
 
   return (
     <>
@@ -343,45 +345,227 @@ function PublicTable({ t, lang }: { t: Record<string, string>; lang: Lang }) {
   );
 }
 
-function Register({ t, lang, onBack }: { t: Record<string, string>; lang: Lang; onBack: () => void }) {
-  const [res, setRes] = useState<{ anon_id: string; token: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const doReg = async () => {
-    setBusy(true);
-    const r = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lang }) });
-    const d = await r.json();
-    setRes(d); setBusy(false);
-    localStorage.setItem('anon_id', d.anon_id); localStorage.setItem('token', d.token);
+// Stripe-Link-style code entry: 5 segmented digit boxes backed by one invisible
+// input. Tapping anywhere focuses it and pulls up the native numeric keyboard;
+// digits fill the boxes left-to-right and submit automatically when complete.
+function PinPad({ value, onChange, onDone, autoFocus = true }: { value: string; onChange: (v: string) => void; onDone?: (v: string) => void; autoFocus?: boolean }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => { if (autoFocus) inputRef.current?.focus(); }, [autoFocus]);
+  const handle = (raw: string) => {
+    const v = raw.replace(/\D/g, '').slice(0, 6);
+    onChange(v);
+    if (v.length === 6 && onDone) { inputRef.current?.blur(); setTimeout(() => onDone(v), 150); }
   };
+  const active = Math.min(value.length, 5);
   return (
-    <div className="card">
-      {!res ? (
+    <div className="pinwrap" dir="ltr" onClick={() => inputRef.current?.focus()}>
+      <input
+        ref={inputRef}
+        className="pin-hidden"
+        type="text"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        autoComplete="one-time-code"
+        value={value}
+        onChange={e => handle(e.target.value)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        aria-label="PIN"
+      />
+      <div className="pin-boxes" aria-hidden="true">
+        {[0, 1, 2, 3, 4, 5].map(i => (
+          <div key={i} className={`pin-box ${i < value.length ? 'filled' : ''} ${focused && i === active && value.length < 6 ? 'active' : ''}`}>
+            {value[i] || ''}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+type Session = { anon_id: string; token: string };
+function saveSession(s: Session, rejoinKey?: string) {
+  localStorage.setItem('anon_id', s.anon_id);
+  localStorage.setItem('token', s.token);
+  if (rejoinKey) localStorage.setItem('rejoin_key', rejoinKey);
+}
+
+// One-tap registration. Server assigns a random 6-digit PIN (user may choose
+// their own). Result screen = the ONE thing to save: QR + link + PIN.
+function Register({ t, lang, onBack, onDone }: { t: Record<string, string>; lang: Lang; onBack: () => void; onDone: (s: Session) => void }) {
+  const [res, setRes] = useState<{ anon_id: string; token: string; pin: string; rejoin_key: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [ownPin, setOwnPin] = useState(false);
+  const [pin, setPin] = useState('');
+  const [copied, setCopied] = useState(false);
+  const doReg = async (chosenPin?: string) => {
+    setBusy(true);
+    const r = await fetch('/api/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang, ...(chosenPin ? { pin: chosenPin } : {}) }),
+    });
+    const d = await r.json();
+    setBusy(false);
+    if (!r.ok) return;
+    setRes(d);
+    saveSession(d, d.rejoin_key);
+  };
+  const link = res ? `${location.origin}/?rejoin=${res.rejoin_key}` : '';
+  const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* ignore */ } };
+  if (res) {
+    return (
+      <div className="card center-card">
+        <div className="secret"><b>! {t.saveLink}</b><div className="hint" style={{ marginTop: 4 }}>{t.screenshotHint}</div></div>
+        <div className="save-grid">
+          <div className="save-qr"><QRCodeSVG value={link} size={180} marginSize={2} /></div>
+          <div className="save-facts">
+            <label>{t.yourId}</label>
+            <div className="mono big-id">{res.anon_id}</div>
+            <label>{t.pinYour}</label>
+            <div className="big-pin">{res.pin}</div>
+            <p className="hint">{t.pinRemember}</p>
+          </div>
+        </div>
+        <label>{t.rejoinLink}</label>
+        <div className="linkrow">
+          <span className="mono linktext">{link}</span>
+          <button onClick={copy}>{copied ? t.copied : t.copyLink}</button>
+        </div>
+        <button className="primary wide" onClick={() => onDone(res)}>{t.openCase}</button>
+      </div>
+    );
+  }
+  return (
+    <div className="card center-card">
+      <p className="hint">{t.addCaseHint}</p>
+      {!ownPin ? (
         <>
-          <p className="hint">{t.addCaseHint}</p>
-          <button className="primary" disabled={busy} onClick={doReg}>{t.registerBtn}</button>
-          {' '}<button onClick={onBack}>←</button>
+          <button className="primary wide" disabled={busy} onClick={() => doReg()}>{t.registerBtn}</button>
+          <div className="btnrow" style={{ justifyContent: 'center' }}>
+            <button onClick={() => setOwnPin(true)}>{t.pinChoose}</button>
+            <button onClick={onBack}>←</button>
+          </div>
         </>
       ) : (
         <>
-          <div className="secret"><b>! {t.saveWarning}</b></div>
-          <label>{t.yourId}</label>
-          <div className="mono" style={{ fontSize: 22 }}>{res.anon_id}</div>
-          <label>{t.yourToken}</label>
-          <div className="mono">{res.token}</div>
-          <div className="qr">
-            <div><QRCodeSVG value={JSON.stringify({ anon_id: res.anon_id, token: res.token })} size={160} /><div className="hint">{t.yourToken}</div></div>
-            <div><QRCodeSVG value={`${location.origin}/?id=${res.anon_id}`} size={100} /><div className="hint">{t.qrHint}</div></div>
+          <label>{t.pinYour}</label>
+          <PinPad value={pin} onChange={setPin} />
+          <div className="btnrow" style={{ justifyContent: 'center' }}>
+            <button className="primary" disabled={busy || pin.length !== 6} onClick={() => doReg(pin)}>{t.pinKeep}</button>
+            <button onClick={() => { setOwnPin(false); setPin(''); }}>←</button>
           </div>
-          <button onClick={onBack}>OK</button>
         </>
       )}
     </div>
   );
 }
 
-function MyCase({ t, presetId }: { t: Record<string, string>; presetId?: string }) {
+// Rejoin: link / camera QR / screenshot QR, always followed by the 6-digit PIN.
+function Rejoin({ t, presetKey, onBack, onDone }: { t: Record<string, string>; presetKey?: string; onBack: () => void; onDone: (s: Session) => void }) {
+  const [key, setKey] = useState(presetKey || localStorage.getItem('rejoin_key') || '');
+  const [pin, setPin] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [paste, setPaste] = useState('');
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const stopRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => stopRef.current?.(), []);
+
+  const acceptText = (text: string): boolean => {
+    const p = parseRejoin(text);
+    if (p.legacy) { saveSession(p.legacy); onDone(p.legacy); return true; } // old QR: id+token, no PIN needed
+    if (p.key) { setKey(p.key); setErr(''); return true; }
+    return false;
+  };
+
+  const startCam = async () => {
+    setErr(''); setScanning(true);
+    // wait a tick so the <video> is mounted
+    setTimeout(async () => {
+      try {
+        if (!videoRef.current) return;
+        stopRef.current = await scanCamera(videoRef.current, text => { setScanning(false); acceptText(text); });
+      } catch { setScanning(false); setErr(t.rejoinCamErr); }
+    }, 50);
+  };
+  const stopCam = () => { stopRef.current?.(); stopRef.current = null; setScanning(false); };
+
+  const onFile = async (f: File) => {
+    setErr('');
+    const text = await decodeQrFile(f);
+    if (!text || !acceptText(text)) setErr(t.rejoinNoQr);
+  };
+
+  const submit = async (p: string) => {
+    if (!key || p.length !== 6) return;
+    setBusy(true); setErr('');
+    const r = await fetch('/api/rejoin', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key, pin: p }),
+    });
+    const d = await r.json();
+    setBusy(false);
+    if (!r.ok) {
+      setPin('');
+      setErr(r.status === 429 ? t.pinLocked : t.pinWrong);
+      return;
+    }
+    saveSession(d, key);
+    onDone(d);
+  };
+
+  return (
+    <div className="card center-card">
+      <h3>{t.rejoinTitle}</h3>
+      <p className="hint">{t.rejoinHint}</p>
+      {!key && (
+        <>
+          {scanning ? (
+            <div className="cam-wrap">
+              <video ref={videoRef} className="cam" muted />
+              <button onClick={stopCam}>✕</button>
+            </div>
+          ) : (
+            <div className="btnrow rejoin-src">
+              <button className="primary" onClick={startCam}>{t.rejoinScan}</button>
+              <label className="filebtn">
+                {t.rejoinUpload}
+                <input type="file" accept="image/*" hidden onChange={e => e.target.files?.[0] && onFile(e.target.files[0])} />
+              </label>
+            </div>
+          )}
+          <label>{t.rejoinPaste}</label>
+          <div className="linkrow">
+            <input className="mono" value={paste} onChange={e => setPaste(e.target.value)} placeholder="https://…?rejoin=…" />
+            <button disabled={!paste} onClick={() => { if (!acceptText(paste)) setErr(t.rejoinNoQr); }}>OK</button>
+          </div>
+        </>
+      )}
+      {key && (
+        <>
+          <label>{t.pinEnter}</label>
+          <PinPad value={pin} onChange={v => { setPin(v); setErr(''); }} onDone={submit} />
+          {busy && <p className="hint">…</p>}
+        </>
+      )}
+      {err && <p className="err">{err}</p>}
+      <div className="btnrow" style={{ justifyContent: 'center' }}>
+        {key && !presetKey
+          ? <button onClick={() => { setKey(''); setPin(''); setErr(''); }}>← {t.back}</button>
+          : <button onClick={onBack}>← {t.back}</button>}
+      </div>
+    </div>
+  );
+}
+
+function MyCase({ t, lang, presetId, rejoinKey }: { t: Record<string, string>; lang: Lang; presetId?: string; rejoinKey?: string }) {
   const [anonId, setAnonId] = useState(presetId || localStorage.getItem('anon_id') || '');
-  const [token, setToken] = useState(localStorage.getItem('token') || '');
+  const [token, setToken] = useState(rejoinKey ? '' : localStorage.getItem('token') || '');
+  const [mode, setMode] = useState<'welcome' | 'register' | 'rejoin' | 'case'>(
+    rejoinKey ? 'rejoin' : localStorage.getItem('token') ? 'case' : 'welcome');
   const [status, setStatus] = useState('reception');
   const [centerId, setCenterId] = useState('');
   const [note, setNote] = useState('');
@@ -397,7 +581,7 @@ function MyCase({ t, presetId }: { t: Record<string, string>; presetId?: string 
   const [codes, setCodes] = useState<any[]>([]);
   const [accesses, setAccesses] = useState<any[]>([]);
   useEffect(() => { fetch('/api/centers').then(r => r.json()).then(setCenters); }, []);
-  useEffect(() => { localStorage.setItem('anon_id', anonId); localStorage.setItem('token', token); }, [anonId, token]);
+  useEffect(() => { if (anonId && token) { localStorage.setItem('anon_id', anonId); localStorage.setItem('token', token); } }, [anonId, token]);
   const hdrs = { 'Content-Type': 'application/json', 'X-Case-Token': token };
   const ready = !!(anonId && token);
 
@@ -428,10 +612,13 @@ function MyCase({ t, presetId }: { t: Record<string, string>; presetId?: string 
 
   const downloadIcs = () => { window.open(`/api/appointments/${anonId}/calendar.ics?token=${encodeURIComponent(token)}`, '_blank'); };
 
-  // Printable one-pager: ID, QR back-link, open appointments, verification URL.
-  // For people without a reliable phone — the sheet alone recovers the case.
+  // Printable one-pager: rejoin QR (works with memorized PIN), open appointments,
+  // verification URL. For people without a reliable phone — the printed sheet
+  // plus the 6-digit PIN alone recovers the case on any borrowed phone.
   const printSheet = () => {
     const qr = document.getElementById('case-qr')?.outerHTML || '';
+    const rejoinKey_ = localStorage.getItem('rejoin_key');
+    const link = rejoinKey_ ? `${location.origin}/?rejoin=${rejoinKey_}` : `${location.origin}/?id=${anonId}`;
     const open_ = appts.filter(a => !a.done);
     const w = window.open('', '_blank');
     if (!w) return;
@@ -441,11 +628,13 @@ function MyCase({ t, presetId }: { t: Record<string, string>; presetId?: string 
       table{border-collapse:collapse;width:100%;margin-top:8px}
       td,th{border:1px solid #999;padding:6px 8px;text-align:left;font-size:13px}
       .foot{margin-top:24px;font-size:11px;color:#555}
+      .pinbox{border:2px solid #111;border-radius:8px;padding:8px 14px;display:inline-block;margin-top:8px;font-size:13px}
       svg{margin-top:12px}</style></head><body>
       <h1>[rs] refugeestatus.eu — ${t.printBtn}</h1>
       <p>${t.anonId}: <b class="mono">${anonId}</b></p>
       ${qr}
-      <p class="mono">${location.origin}/?id=${anonId}</p>
+      <p class="mono">${link}</p>
+      ${rejoinKey_ ? `<div class="pinbox">${t.pin}: _ _ _ _ _ _ — ${t.pinRemember}</div>` : ''}
       <h2>${t.appointments}</h2>
       <table><tr><th>${t.apptTitlePh}</th><th>Date</th></tr>
       ${open_.map(a => `<tr><td>${a.title}</td><td>${new Date(a.due_ts).toLocaleString()}</td></tr>`).join('') || '<tr><td colspan=2>—</td></tr>'}
@@ -455,10 +644,11 @@ function MyCase({ t, presetId }: { t: Record<string, string>; presetId?: string 
     w.document.close(); w.focus(); w.print();
   };
 
+  const [docType, setDocType] = useState('bescheid');
   const upload = async (f: File) => {
     const buf = await f.arrayBuffer();
     const b64 = btoa(new Uint8Array(buf).reduce((s, b) => s + String.fromCharCode(b), ''));
-    const r = await fetch('/api/document', { method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId, name: f.name, mime: f.type, data: b64 }) });
+    const r = await fetch('/api/document', { method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId, name: f.name, mime: f.type, data: b64, doc_type: docType }) });
     setMsg(r.ok ? t.sent : (await r.json()).error);
   };
 
@@ -511,12 +701,25 @@ function MyCase({ t, presetId }: { t: Record<string, string>; presetId?: string 
   };
 
   const now = Date.now();
+  const openSession = (s: Session) => { setAnonId(s.anon_id); setToken(s.token); setMode('case'); history.replaceState(null, '', '/'); };
+
+  if (mode === 'welcome') {
+    return (
+      <div className="card center-card welcome">
+        <button className="primary wide" onClick={() => setMode('register')}>{t.newHere} — {t.registerBtn}</button>
+        <button className="wide" onClick={() => setMode('rejoin')}>{t.haveCase} — {t.rejoinTitle}</button>
+      </div>
+    );
+  }
+  if (mode === 'register') return <Register t={t} lang={lang} onBack={() => setMode('welcome')} onDone={openSession} />;
+  if (mode === 'rejoin') return <Rejoin t={t} presetKey={rejoinKey} onBack={() => setMode(token ? 'case' : 'welcome')} onDone={openSession} />;
+
   return (
     <>
       <div className="card">
-        <div className="row">
-          <div><label>{t.anonId}</label><input className="mono" value={anonId} onChange={e => setAnonId(e.target.value.toUpperCase())} placeholder="RS-XXXX-XXXX" /></div>
-          <div><label>{t.token}</label><input className="mono" type="password" value={token} onChange={e => setToken(e.target.value)} /></div>
+        <div className="case-head">
+          <div><label>{t.anonId}</label><div className="mono big-id">{anonId}</div></div>
+          <button onClick={() => setMode('rejoin')}>{t.rejoinTitle}</button>
         </div>
         <label>{t.statusL}</label>
         <select value={status} onChange={e => setStatus(e.target.value)}>
@@ -536,7 +739,7 @@ function MyCase({ t, presetId }: { t: Record<string, string>; presetId?: string 
           <button onClick={resolveAlert} disabled={!ready}>{t.resolveBtn}</button>
           <button onClick={printSheet} disabled={!ready}>{t.printBtn}</button>
         </div>
-        <div style={{ display: 'none' }}><QRCodeSVG id="case-qr" value={`${location.origin}/?id=${anonId}`} size={140} /></div>
+        <div style={{ display: 'none' }}><QRCodeSVG id="case-qr" value={localStorage.getItem('rejoin_key') ? `${location.origin}/?rejoin=${localStorage.getItem('rejoin_key')}` : `${location.origin}/?id=${anonId}`} size={140} /></div>
         {msg && <p className={msg === t.sent || msg === t.alertSent || msg === t.erased ? 'ok' : 'err'}>{msg}</p>}
       </div>
 
@@ -565,6 +768,12 @@ function MyCase({ t, presetId }: { t: Record<string, string>; presetId?: string 
 
       <div className="card">
         <label>{t.uploadDoc}</label>
+        <p className="hint">{t.docTypeHint}</p>
+        <label>{t.docType}</label>
+        <select value={docType} onChange={e => setDocType(e.target.value)}>
+          {['bescheid', 'ladung', 'verfahrensanordnung', 'zustellung', 'karte', 'sonstiges'].map(d =>
+            <option key={d} value={d}>{t['dt_' + d]}</option>)}
+        </select>
         <input type="file" accept="image/*,.pdf" onChange={e => e.target.files?.[0] && upload(e.target.files[0])} />
         <div className="btnrow">
           <button onClick={consent} disabled={!ready}>{t.shareBtn}</button>

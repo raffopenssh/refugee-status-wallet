@@ -146,6 +146,60 @@ test('stats includes detention_over_60d list', async () => {
   assert.ok(Array.isArray(s.long_waits));
 });
 
+test('rejoin: link key + 6-digit PIN issues fresh token; wrong PIN locks out', async () => {
+  const reg = await j(await post('/api/register', { pin: '420420' }));
+  assert.strictEqual(reg.pin, '420420', 'chosen PIN accepted');
+  assert.ok(reg.rejoin_key, 'rejoin key issued');
+  // wrong pin
+  assert.strictEqual((await post('/api/rejoin', { key: reg.rejoin_key, pin: '000000' })).status, 401);
+  // right pin -> new token works, and old token also still works
+  const rj = await j(await post('/api/rejoin', { key: reg.rejoin_key, pin: '420420' }));
+  assert.strictEqual(rj.anon_id, reg.anon_id);
+  assert.notStrictEqual(rj.token, reg.token);
+  const r = await post('/api/checkin', { anon_id: rj.anon_id, status: 'reception' }, { 'X-Case-Token': rj.token });
+  assert.strictEqual(r.status, 200, 'new token authenticates');
+  // audit chain still intact and contains the rejoin event
+  const audit = await j(await fetch(`${B}/api/audit/${reg.anon_id}`));
+  assert.ok(audit.chain_intact);
+  assert.ok(audit.events.some(e => e.kind === 'rejoin'));
+  // brute-force lockout after 5 wrong PINs
+  const reg2 = await j(await post('/api/register', {}));
+  assert.match(reg2.pin, /^\d{6}$/, 'server assigns a 6-digit PIN');
+  for (let i = 0; i < 5; i++) await post('/api/rejoin', { key: reg2.rejoin_key, pin: '999999' });
+  const locked = await post('/api/rejoin', { key: reg2.rejoin_key, pin: reg2.pin });
+  assert.strictEqual(locked.status, 429, 'locked even with the right PIN');
+});
+
+test('pin renewal: old rejoin key stops working, new one works', async () => {
+  const reg = await j(await post('/api/register', {}));
+  const H = { 'X-Case-Token': reg.token };
+  const renewed = await j(await post('/api/pin', { anon_id: reg.anon_id, pin: '111111' }, H));
+  assert.match(renewed.pin, /^\d{6}$/);
+  assert.strictEqual((await post('/api/rejoin', { key: reg.rejoin_key, pin: reg.pin })).status, 401, 'old key dead');
+  const rj = await j(await post('/api/rejoin', { key: renewed.rejoin_key, pin: '111111' }));
+  assert.strictEqual(rj.anon_id, reg.anon_id);
+});
+
+test('documents are classified (bescheid etc.), chain stays intact', async () => {
+  const { anon_id, token } = await j(await post('/api/register', {}));
+  const H = { 'X-Case-Token': token };
+  const data = Buffer.from('fake-pdf').toString('base64');
+  // explicit type wins
+  const d1 = await j(await post('/api/document', { anon_id, name: 'letter.pdf', mime: 'application/pdf', data, doc_type: 'ladung' }, H));
+  assert.strictEqual(d1.doc_type, 'ladung');
+  // filename fallback classification
+  const d2 = await j(await post('/api/document', { anon_id, name: 'Bescheid_BFA_2026.pdf', mime: 'application/pdf', data }, H));
+  assert.strictEqual(d2.doc_type, 'bescheid');
+  // invalid type -> classified, not stored raw
+  const d3 = await j(await post('/api/document', { anon_id, name: 'foto.jpg', mime: 'image/jpeg', data, doc_type: 'passport' }, H));
+  assert.strictEqual(d3.doc_type, 'sonstiges');
+  const c = await j(await fetch(`${B}/api/case/${anon_id}`, { headers: H }));
+  const docs = c.events.filter(e => e.kind === 'document');
+  assert.deepStrictEqual(docs.map(d => d.doc_type), ['ladung', 'bescheid', 'sonstiges']);
+  const audit = await j(await fetch(`${B}/api/audit/${anon_id}`));
+  assert.ok(audit.chain_intact, 'doc_type participates in hash without breaking chain');
+});
+
 // must run last: exhausts the per-IP registration limit (RS_REG_LIMIT=30)
 test('register is rate-limited per IP', async () => {
   let got429 = false;

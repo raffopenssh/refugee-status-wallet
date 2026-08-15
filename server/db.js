@@ -59,6 +59,11 @@ CREATE TABLE IF NOT EXISTS access_log (
 
 // guarded migrations
 try { db.exec('ALTER TABLE cases ADD COLUMN erased INTEGER DEFAULT 0'); } catch { /* exists */ }
+// 5-digit PIN (scrypt hash) + rejoin key (sha256) — link/QR + PIN recovers a case
+try { db.exec('ALTER TABLE cases ADD COLUMN pin_hash TEXT'); } catch { /* exists */ }
+try { db.exec('ALTER TABLE cases ADD COLUMN rejoin_hash TEXT'); } catch { /* exists */ }
+// document classification: bescheid | ladung | verfahrensanordnung | zustellung | sonstiges
+try { db.exec('ALTER TABLE events ADD COLUMN doc_type TEXT'); } catch { /* exists */ }
 db.exec(`CREATE TABLE IF NOT EXISTS appointments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   anon_id TEXT NOT NULL REFERENCES cases(anon_id),
@@ -108,16 +113,17 @@ export function appendEvent(e) {
     anon_id: e.anon_id, ts, kind: e.kind, status: e.status ?? null,
     center_id: e.center_id ?? null, lat: e.lat ?? null, lon: e.lon ?? null,
     note: e.note ?? null, doc_name: e.doc_name ?? null,
+    ...(e.doc_type ? { doc_type: e.doc_type } : {}), // only for new doc events; keeps old chains valid
   });
   const hash = sha256(prev_hash + payload);
   db.prepare(`INSERT INTO events
-    (anon_id,ts,kind,status,center_id,lat,lon,note,doc_name,doc_mime,doc_blob,prev_hash,hash)
-    VALUES (@anon_id,@ts,@kind,@status,@center_id,@lat,@lon,@note,@doc_name,@doc_mime,@doc_blob,@prev_hash,@hash)`)
+    (anon_id,ts,kind,status,center_id,lat,lon,note,doc_name,doc_mime,doc_blob,doc_type,prev_hash,hash)
+    VALUES (@anon_id,@ts,@kind,@status,@center_id,@lat,@lon,@note,@doc_name,@doc_mime,@doc_blob,@doc_type,@prev_hash,@hash)`)
     .run({
       anon_id: e.anon_id, ts, kind: e.kind, status: e.status ?? null,
       center_id: e.center_id ?? null, lat: e.lat ?? null, lon: e.lon ?? null,
       note: e.note ?? null, doc_name: e.doc_name ?? null, doc_mime: e.doc_mime ?? null,
-      doc_blob: e.doc_blob ?? null, prev_hash, hash,
+      doc_blob: e.doc_blob ?? null, doc_type: e.doc_type ?? null, prev_hash, hash,
     });
   return { ts, hash };
 }

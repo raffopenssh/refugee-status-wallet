@@ -21,6 +21,11 @@ type Keys =
   | 'stats' | 'icsBtn' | 'icsHint' | 'resolveBtn' | 'alertResolved' | 'printBtn'
   | 'euNote' | 'euOver6m' | 'euDetLong' | 'missing30' | 'byStatus' | 'byCenter' | 'avgDays' | 'cases'
   | 'exportBtn' | 'myCodes' | 'revoke' | 'accessLog' | 'caseworker' | 'readOnly' | 'timeline' | 'daysHeld'
+  | 'pin' | 'pinYour' | 'pinRemember' | 'pinEnter' | 'pinWrong' | 'pinLocked' | 'pinChoose' | 'pinKeep'
+  | 'rejoinTitle' | 'rejoinHint' | 'rejoinLink' | 'rejoinScan' | 'rejoinUpload' | 'rejoinPaste' | 'rejoinOk'
+  | 'rejoinNoQr' | 'rejoinCamErr' | 'openCase' | 'haveCase' | 'newHere' | 'saveLink' | 'copyLink' | 'copied'
+  | 'screenshotHint' | 'docType' | 'docTypeHint'
+  | 'dt_bescheid' | 'dt_ladung' | 'dt_verfahrensanordnung' | 'dt_zustellung' | 'dt_karte' | 'dt_sonstiges' | 'back'
 
 const en: Record<Keys, string> = {
   title: 'refugeestatus.eu', tagline: 'Anonymous, tamper-evident tracking of refugee whereabouts. Nobody sees your details without your permission.',
@@ -30,7 +35,7 @@ const en: Record<Keys, string> = {
   anonId: 'Anonymous ID', token: 'Secret token',
   checkin: 'Check in', statusL: 'My situation', center: 'Center (if any)', note: 'Note (optional)',
   useGps: 'Attach my GPS location', send: 'Send check-in', sent: 'Saved OK',
-  uploadDoc: 'Upload a document (photo of papers, max 5MB)', shareBtn: 'Create share code for an NGO',
+  uploadDoc: 'Upload an official letter about your case (photo or PDF, max 5MB)', shareBtn: 'Create share code for an NGO',
   shareCode: 'Share code', history: 'My history', load: 'Load',
   status: 'Status', lastSeen: 'Last seen', days: 'Days in system', checkins: 'Check-ins', none: '—',
   verify: 'Verify chain', chainOk: 'Hash chain intact — record not tampered', chainBad: 'WARNING: chain broken',
@@ -56,6 +61,21 @@ const en: Record<Keys, string> = {
   euOver6m: 'Cases over 6-month decision deadline', euDetLong: 'Detention over 60 days',
   missing30: 'No contact for 30+ days', byStatus: 'By status', byCenter: 'By center',
   avgDays: 'Avg days', cases: 'Cases',
+  pin: 'PIN', pinYour: 'Your 6-digit PIN', back: 'Back', pinRemember: 'Remember this PIN. You need it together with your link or QR code to open your case again.',
+  pinEnter: 'Enter your 6-digit PIN', pinWrong: 'Wrong PIN or link', pinLocked: 'Too many tries. Wait 15 minutes.',
+  pinChoose: 'Choose my own PIN', pinKeep: 'Keep this PIN',
+  rejoinTitle: 'Open my case', rejoinHint: 'Use your personal link, scan your QR code, or upload a screenshot of it. Then enter your PIN.',
+  rejoinLink: 'Your personal link', rejoinScan: 'Scan QR with camera', rejoinUpload: 'Upload QR screenshot',
+  rejoinPaste: 'Or paste your link here', rejoinOk: 'Welcome back. Your case is open.',
+  rejoinNoQr: 'No QR code found in this image. Try a clearer photo.', rejoinCamErr: 'Camera not available. Upload a screenshot instead.',
+  openCase: 'Open case', haveCase: 'I already have a case', newHere: 'I am new here',
+  saveLink: 'Save your link and PIN now: screenshot this QR code or copy the link. Together with your PIN it opens your case on any phone.',
+  copyLink: 'Copy link', copied: 'Copied',
+  screenshotHint: 'Screenshot this screen now.',
+  docType: 'What kind of letter is this?', docTypeHint: 'Upload official letters about your case (Bescheid, summons). Do NOT upload your passport or ID card.',
+  dt_bescheid: 'Decision (Bescheid)', dt_ladung: 'Summons / interview invitation (Ladung)',
+  dt_verfahrensanordnung: 'Procedural order (Verfahrensanordnung)', dt_zustellung: 'Delivery note (Zustellung)',
+  dt_karte: 'Procedure card (Verfahrenskarte / white card)', dt_sonstiges: 'Other letter',
 };
 
 const de: Record<Keys, string> = {
@@ -67,7 +87,7 @@ const de: Record<Keys, string> = {
   anonId: 'Anonyme ID', token: 'Geheimer Token',
   checkin: 'Einchecken', statusL: 'Meine Situation', center: 'Einrichtung (falls zutreffend)', note: 'Notiz (optional)',
   useGps: 'GPS-Position anhängen', send: 'Check-in senden', sent: 'Gespeichert OK',
-  uploadDoc: 'Dokument hochladen (Foto der Papiere, max. 5MB)', shareBtn: 'Freigabecode für NGO erstellen',
+  uploadDoc: 'Amtliches Schreiben zu deinem Verfahren hochladen (Foto oder PDF, max. 5MB)', shareBtn: 'Freigabecode für NGO erstellen',
   shareCode: 'Freigabecode', history: 'Mein Verlauf', load: 'Laden',
   status: 'Status', lastSeen: 'Zuletzt gesehen', days: 'Tage im System', checkins: 'Check-ins',
   verify: 'Kette prüfen', chainOk: 'Hash-Kette intakt — nicht manipuliert', chainBad: 'WARNUNG: Kette unterbrochen',
@@ -93,6 +113,21 @@ const de: Record<Keys, string> = {
   euOver6m: 'Fälle über 6-Monats-Entscheidungsfrist', euDetLong: 'Schubhaft über 60 Tage',
   missing30: 'Kein Kontakt seit 30+ Tagen', byStatus: 'Nach Status', byCenter: 'Nach Einrichtung',
   avgDays: 'Ø Tage', cases: 'Fälle',
+  pin: 'PIN', pinYour: 'Deine 6-stellige PIN', back: 'Zurück', pinRemember: 'Merk dir diese PIN. Du brauchst sie zusammen mit deinem Link oder QR-Code, um deinen Fall wieder zu öffnen.',
+  pinEnter: 'Gib deine 6-stellige PIN ein', pinWrong: 'Falsche PIN oder falscher Link', pinLocked: 'Zu viele Versuche. 15 Minuten warten.',
+  pinChoose: 'Eigene PIN wählen', pinKeep: 'Diese PIN behalten',
+  rejoinTitle: 'Meinen Fall öffnen', rejoinHint: 'Nutze deinen persönlichen Link, scanne deinen QR-Code oder lade einen Screenshot davon hoch. Dann PIN eingeben.',
+  rejoinLink: 'Dein persönlicher Link', rejoinScan: 'QR mit Kamera scannen', rejoinUpload: 'QR-Screenshot hochladen',
+  rejoinPaste: 'Oder Link hier einfügen', rejoinOk: 'Willkommen zurück. Dein Fall ist offen.',
+  rejoinNoQr: 'Kein QR-Code im Bild gefunden. Versuche ein schärferes Foto.', rejoinCamErr: 'Kamera nicht verfügbar. Lade stattdessen einen Screenshot hoch.',
+  openCase: 'Fall öffnen', haveCase: 'Ich habe schon einen Fall', newHere: 'Ich bin neu hier',
+  saveLink: 'Speichere Link und PIN jetzt: QR-Code abfotografieren oder Link kopieren. Zusammen mit der PIN öffnet er deinen Fall auf jedem Handy.',
+  copyLink: 'Link kopieren', copied: 'Kopiert',
+  screenshotHint: 'Mach jetzt einen Screenshot von diesem Bildschirm.',
+  docType: 'Was für ein Schreiben ist das?', docTypeHint: 'Lade amtliche Schreiben zu deinem Verfahren hoch (Bescheid, Ladung). KEINEN Reisepass oder Ausweis hochladen.',
+  dt_bescheid: 'Bescheid', dt_ladung: 'Ladung / Einvernahmetermin',
+  dt_verfahrensanordnung: 'Verfahrensanordnung', dt_zustellung: 'Zustellnachweis (RSa/RSb)',
+  dt_karte: 'Verfahrenskarte (weiße Karte)', dt_sonstiges: 'Anderes Schreiben',
 };
 
 const ar: Record<Keys, string> = {
@@ -110,6 +145,22 @@ const ar: Record<Keys, string> = {
   verify: 'التحقق من السلسلة', chainOk: 'السلسلة سليمة — لم يتم التلاعب', chainBad: 'تحذير: السلسلة مكسورة',
   st_free: 'حر', st_reception: 'استقبال', st_detention: 'احتجاز', st_deported: 'مُرحّل', st_released: 'مُفرج عنه', st_unknown: 'غير معروف',
   privacy: 'عام: الهوية المجهولة والحالة والأوقات. خاص (يتطلب رمزاً): GPS والمستندات والملاحظات.',
+  pin: 'الرقم السري PIN', pinYour: 'رقمك السري المكوّن من 6 أرقام', back: 'رجوع',
+  pinRemember: 'احفظ هذا الرقم. تحتاجه مع رابطك أو رمز QR لفتح ملفك مرة أخرى.',
+  pinEnter: 'أدخل رقمك السري (6 أرقام)', pinWrong: 'رقم سري أو رابط خاطئ', pinLocked: 'محاولات كثيرة. انتظر 15 دقيقة.',
+  pinChoose: 'اختيار رقم خاص بي', pinKeep: 'الاحتفاظ بهذا الرقم',
+  rejoinTitle: 'فتح ملفي', rejoinHint: 'استخدم رابطك الشخصي، أو امسح رمز QR، أو ارفع لقطة شاشة له. ثم أدخل رقمك السري.',
+  rejoinLink: 'رابطك الشخصي', rejoinScan: 'مسح QR بالكاميرا', rejoinUpload: 'رفع لقطة شاشة QR',
+  rejoinPaste: 'أو الصق رابطك هنا', rejoinOk: 'أهلاً بعودتك. ملفك مفتوح.',
+  rejoinNoQr: 'لم يُعثر على رمز QR في الصورة. جرّب صورة أوضح.', rejoinCamErr: 'الكاميرا غير متاحة. ارفع لقطة شاشة بدلاً من ذلك.',
+  openCase: 'فتح الملف', haveCase: 'لدي ملف بالفعل', newHere: 'أنا جديد هنا',
+  saveLink: 'احفظ الرابط والرقم السري الآن: صوّر رمز QR أو انسخ الرابط. مع رقمك السري يفتح ملفك على أي هاتف.',
+  copyLink: 'نسخ الرابط', copied: 'تم النسخ',
+  screenshotHint: 'خذ لقطة شاشة لهذه الشاشة الآن.',
+  docType: 'ما نوع هذا الكتاب؟', docTypeHint: 'ارفع الرسائل الرسمية المتعلقة بقضيتك (قرار، استدعاء). لا ترفع جواز سفرك أو بطاقة هويتك.',
+  dt_bescheid: 'قرار (Bescheid)', dt_ladung: 'استدعاء / موعد مقابلة (Ladung)',
+  dt_verfahrensanordnung: 'أمر إجرائي (Verfahrensanordnung)', dt_zustellung: 'إشعار تسليم (Zustellung)',
+  dt_karte: 'بطاقة الإجراء (البطاقة البيضاء)', dt_sonstiges: 'كتاب آخر',
 };
 
 const fa: Record<Keys, string> = {
@@ -127,6 +178,22 @@ const fa: Record<Keys, string> = {
   verify: 'بررسی زنجیره', chainOk: 'زنجیره سالم است — دستکاری نشده', chainBad: 'هشدار: زنجیره شکسته',
   st_free: 'آزاد', st_reception: 'پذیرش', st_detention: 'بازداشت', st_deported: 'اخراج شده', st_released: 'آزاد شده', st_unknown: 'نامشخص',
   privacy: 'عمومی: شناسه ناشناس، وضعیت، زمان‌ها. خصوصی (نیاز به توکن): GPS، اسناد، یادداشت‌ها.',
+  pin: 'پین (PIN)', pinYour: 'پین ۶ رقمی شما', back: 'بازگشت',
+  pinRemember: 'این پین را به خاطر بسپارید. برای باز کردن دوباره پرونده به آن همراه لینک یا کد QR نیاز دارید.',
+  pinEnter: 'پین ۶ رقمی خود را وارد کنید', pinWrong: 'پین یا لینک اشتباه', pinLocked: 'تلاش بیش از حد. ۱۵ دقیقه صبر کنید.',
+  pinChoose: 'انتخاب پین دلخواه', pinKeep: 'همین پین بماند',
+  rejoinTitle: 'باز کردن پرونده من', rejoinHint: 'از لینک شخصی خود استفاده کنید، کد QR را اسکن کنید یا اسکرین‌شات آن را بارگذاری کنید. سپس پین را وارد کنید.',
+  rejoinLink: 'لینک شخصی شما', rejoinScan: 'اسکن QR با دوربین', rejoinUpload: 'بارگذاری اسکرین‌شات QR',
+  rejoinPaste: 'یا لینک را اینجا بچسبانید', rejoinOk: 'خوش آمدید. پرونده شما باز شد.',
+  rejoinNoQr: 'کد QR در تصویر پیدا نشد. عکس واضح‌تری امتحان کنید.', rejoinCamErr: 'دوربین در دسترس نیست. اسکرین‌شات بارگذاری کنید.',
+  openCase: 'باز کردن پرونده', haveCase: 'من پرونده دارم', newHere: 'من تازه اینجا هستم',
+  saveLink: 'لینک و پین را همین حالا ذخیره کنید: از کد QR اسکرین‌شات بگیرید یا لینک را کپی کنید. همراه پین، پرونده شما را روی هر گوشی باز می‌کند.',
+  copyLink: 'کپی لینک', copied: 'کپی شد',
+  screenshotHint: 'همین حالا از این صفحه اسکرین‌شات بگیرید.',
+  docType: 'این چه نوع نامه‌ای است؟', docTypeHint: 'نامه‌های رسمی پرونده خود را بارگذاری کنید (تصمیم، احضاریه). پاسپورت یا کارت شناسایی خود را بارگذاری نکنید.',
+  dt_bescheid: 'تصمیم (Bescheid)', dt_ladung: 'احضاریه / وقت مصاحبه (Ladung)',
+  dt_verfahrensanordnung: 'دستور روند پرونده (Verfahrensanordnung)', dt_zustellung: 'رسید ابلاغ (Zustellung)',
+  dt_karte: 'کارت روند پناهندگی (کارت سفید)', dt_sonstiges: 'نامه دیگر',
 };
 
 const fr: Record<Keys, string> = {

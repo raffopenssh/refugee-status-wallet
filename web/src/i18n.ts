@@ -14,7 +14,11 @@ type Keys =
   | 'uploadDoc' | 'shareBtn' | 'shareCode' | 'history' | 'load'
   | 'status' | 'lastSeen' | 'days' | 'checkins' | 'none' | 'verify' | 'chainOk' | 'chainBad'
   | 'st_free' | 'st_reception' | 'st_detention' | 'st_deported' | 'st_released' | 'st_unknown'
-  | 'privacy';
+  | 'privacy'
+  | 'addCase' | 'addCaseHint' | 'filterPh' | 'allStatuses' | 'details' | 'activity'
+  | 'qrHint' | 'alertBtn' | 'alertSent' | 'appointments' | 'apptTitlePh' | 'apptAdd'
+  | 'apptDone' | 'overdue' | 'help' | 'eraseBtn' | 'eraseConfirm' | 'erased'
+  | 'exportBtn' | 'myCodes' | 'revoke' | 'accessLog' | 'caseworker' | 'readOnly' | 'timeline';
 
 const en: Record<Keys, string> = {
   title: 'refugeestatus.eu', tagline: 'Anonymous, tamper-evident tracking of refugee whereabouts. Nobody sees your details without your permission.',
@@ -30,6 +34,17 @@ const en: Record<Keys, string> = {
   verify: 'Verify chain', chainOk: 'Hash chain intact — record not tampered', chainBad: 'WARNING: chain broken',
   st_free: 'free', st_reception: 'reception', st_detention: 'detention', st_deported: 'deported', st_released: 'released', st_unknown: 'unknown',
   privacy: 'Public data: anonymous ID, status, timestamps, days in system. Private (token or share code needed): GPS points, documents, notes.',
+  addCase: 'Add my case',
+  addCaseHint: 'Are you a refugee? Create your free anonymous ID here. No name, no papers needed. Only you control who sees your data.',
+  filterPh: 'Search ID or center…', allStatuses: 'All statuses', details: 'Details', activity: 'Activity',
+  qrHint: 'Scan this QR code with any phone to open your case again — even from a printed list.',
+  alertBtn: 'Emergency alert', alertSent: 'Alert recorded and publicly visible',
+  appointments: 'Appointments and deadlines', apptTitlePh: 'e.g. BFA interview, appeal deadline', apptAdd: 'Add reminder',
+  apptDone: 'Done', overdue: 'OVERDUE', help: 'Help',
+  eraseBtn: 'Erase my private data', eraseConfirm: 'This permanently deletes your GPS points, notes and documents and revokes all share codes. Cannot be undone. Continue?',
+  erased: 'Private data erased',
+  exportBtn: 'Download my case (JSON)', myCodes: 'My share codes', revoke: 'Revoke',
+  accessLog: 'Who accessed my case', caseworker: 'Caseworker view', readOnly: 'Read-only, shared with consent', timeline: 'Timeline',
 };
 
 const de: Record<Keys, string> = {
@@ -47,6 +62,17 @@ const de: Record<Keys, string> = {
   verify: 'Kette prüfen', chainOk: 'Hash-Kette intakt — nicht manipuliert', chainBad: 'WARNUNG: Kette unterbrochen',
   st_free: 'frei', st_reception: 'Erstaufnahme', st_detention: 'Schubhaft', st_deported: 'abgeschoben', st_released: 'entlassen', st_unknown: 'unbekannt',
   privacy: 'Öffentlich: anonyme ID, Status, Zeitstempel, Tage im System. Privat (Token oder Freigabecode nötig): GPS, Dokumente, Notizen.',
+  addCase: 'Meinen Fall anlegen',
+  addCaseHint: 'Du bist geflüchtet? Erstelle hier deine kostenlose anonyme ID. Kein Name, keine Papiere nötig. Nur du bestimmst, wer deine Daten sieht.',
+  filterPh: 'ID oder Einrichtung suchen…', allStatuses: 'Alle Status', details: 'Details', activity: 'Aktivität',
+  qrHint: 'Diesen QR-Code mit jedem Handy scannen, um deinen Fall wieder zu öffnen — auch von einer gedruckten Liste.',
+  alertBtn: 'Notfall-Alarm', alertSent: 'Alarm gespeichert und öffentlich sichtbar',
+  appointments: 'Termine und Fristen', apptTitlePh: 'z. B. BFA-Einvernahme, Beschwerdefrist', apptAdd: 'Erinnerung anlegen',
+  apptDone: 'Erledigt', overdue: 'ÜBERFÄLLIG', help: 'Hilfe',
+  eraseBtn: 'Meine privaten Daten löschen', eraseConfirm: 'Löscht GPS, Notizen und Dokumente unwiderruflich und widerruft alle Freigabecodes. Fortfahren?',
+  erased: 'Private Daten gelöscht',
+  exportBtn: 'Meinen Fall herunterladen (JSON)', myCodes: 'Meine Freigabecodes', revoke: 'Widerrufen',
+  accessLog: 'Wer hat meinen Fall eingesehen', caseworker: 'Sachbearbeiter-Ansicht', readOnly: 'Nur lesend, mit Zustimmung geteilt', timeline: 'Verlauf',
 };
 
 const ar: Record<Keys, string> = {
@@ -128,3 +154,15 @@ const ps: Record<Keys, string> = { ...en,
   st_free: 'آزاد', st_detention: 'توقیف', st_deported: 'ایستول شوی', st_unknown: 'نامعلوم' };
 
 export const T: Record<Lang, Record<Keys, string>> = { en, de, ar, fa, so, ps, fr, uk };
+
+// 5-sentence mission statement, shown below the public table, rotating through all languages.
+export const WHY: Record<Lang, string> = {
+  en: 'Every year, thousands of people wait in reception and detention centers across Europe with no independent record of where they are or for how long. This app gives every refugee a free anonymous ID and a tamper-evident history of their own journey. Nobody can see names, documents, or locations without the refugee’s explicit consent. NGOs and lawyers can spot the worst cases — people held far too long or gone missing — and act with the person’s permission. What is recorded here cannot be silently changed, by anyone.',
+  de: 'Jedes Jahr warten tausende Menschen in Aufnahme- und Anhaltezentren in Europa, ohne dass unabhängig festgehalten wird, wo sie sind und wie lange. Diese App gibt jedem Geflüchteten eine kostenlose anonyme ID und eine manipulationssichere Geschichte des eigenen Weges. Niemand sieht Namen, Dokumente oder Orte ohne die ausdrückliche Zustimmung der betroffenen Person. NGOs und Anwälte können die schlimmsten Fälle erkennen — Menschen, die viel zu lange festgehalten werden oder verschwunden sind — und mit Erlaubnis handeln. Was hier festgehalten ist, kann von niemandem still geändert werden.',
+  ar: 'كل عام، ينتظر آلاف الأشخاص في مراكز الاستقبال والاحتجاز في أوروبا دون أي سجل مستقل لمكانهم أو مدة انتظارهم. يمنح هذا التطبيق كل لاجئ هوية مجهولة مجانية وسجلاً مضاداً للتلاعب لرحلته الخاصة. لا يمكن لأحد رؤية الأسماء أو المستندات أو المواقع دون موافقة اللاجئ الصريحة. تستطيع المنظمات غير الحكومية والمحامون رصد أسوأ الحالات — أشخاص محتجزون لفترات طويلة جداً أو مفقودون — والتصرف بإذن الشخص المعني. ما يُسجل هنا لا يمكن لأحد تغييره بصمت.',
+  fa: 'هر سال هزاران نفر در مراکز پذیرش و بازداشت در اروپا منتظر می‌مانند، بدون هیچ سابقه مستقلی از اینکه کجا هستند و چقدر طول می‌کشد. این برنامه به هر پناهجو یک شناسه ناشناس رایگان و تاریخچه‌ای غیرقابل دستکاری از مسیر خودش می‌دهد. هیچ‌کس بدون رضایت صریح پناهجو نام‌ها، مدارک یا مکان‌ها را نمی‌بیند. سازمان‌ها و وکلا می‌توانند بدترین موارد را ببینند — افرادی که بیش از حد نگه داشته شده یا ناپدید شده‌اند — و با اجازه فرد اقدام کنند. آنچه اینجا ثبت می‌شود را هیچ‌کس نمی‌تواند بی‌صدا تغییر دهد.',
+  so: 'Sannad kasta, kumanaan qof ayaa ku suga xarumaha soo-dhaweynta iyo xabsiga ee Yurub iyagoo aan lahayn diiwaan madax-bannaan oo muujinaya halka ay joogaan iyo inta ay sugayeen. Barnaamijkan wuxuu qof kasta oo qaxooti ah siinayaa aqoonsi qarsoon oo bilaash ah iyo taariikh aan la beddeli karin oo safarkiisa ah. Qofna ma arki karo magacyada, dukumentiyada, ama goobaha iyada oo aan qaxootigu si cad u oggolaan. Ururada iyo qareennadu waxay arki karaan kiisaska ugu xun — dadka muddo aad u dheer la hayay ama la waayay — waxayna ku dhaqmi karaan oggolaanshaha qofka. Waxa halkan lagu qoro qofna si aamusan uma beddeli karo.',
+  ps: 'هر کال زرګونه خلک د اروپا په منلو او توقیف مرکزونو کې انتظار کوي، پرته له دې چې کوم خپلواک ستونزې ریکارډ ولري چې دوی چېرته دي او څومره وخت. دا اپ هر کډوال ته وړیا نامعلوم پیژند او د هغه د سفر نه بدلېدونکې تاریخچه ورکوي. هیڅوک نشي کولی د کډوال له څرګندې رضا پرته نومونه، اسناد یا ځایونه وګوري. موسسې او وکیلان کولی تر ټولو بد حالتونه وټاکي — هغه کسان چې ډېر اوږد ساتل شوي یا ورک شوي — او د هغه په اجازه ګام پورته کړي. څه چې دلته ثبت کیږي هیڅوک یې په پټه نشي بدلولای.',
+  fr: 'Chaque année, des milliers de personnes attendent dans des centres d’accueil et de rétention en Europe sans aucun registre indépendant de l’endroit où elles se trouvent ni de la durée. Cette application donne à chaque réfugié un identifiant anonyme gratuit et un historique inviolable de son propre parcours. Personne ne peut voir les noms, documents ou lieux sans le consentement explicite du réfugié. Les ONG et les avocats peuvent repérer les pires cas — personnes retenues bien trop longtemps ou disparues — et agir avec la permission de la personne. Ce qui est enregistré ici ne peut être modifié en silence, par personne.',
+  uk: 'Щороку тисячі людей чекають у центрах прийому та затримання по всій Європі без жодного незалежного запису про те, де вони і як довго. Цей застосунок дає кожному біженцю безкоштовний анонімний ID та захищену від підробки історію власного шляху. Ніхто не бачить імен, документів чи місць без явної згоди біженця. НГО та юристи можуть помітити найгірші випадки — людей, яких тримають занадто довго або які зникли — і діяти з дозволу людини. Те, що записано тут, ніхто не може непомітно змінити.',
+};

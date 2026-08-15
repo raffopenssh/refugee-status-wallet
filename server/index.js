@@ -84,14 +84,34 @@ app.get('/api/public', (_req, res) => {
          WHERE e.anon_id=c.anon_id AND e.center_id IS NOT NULL ORDER BY seq DESC LIMIT 1) AS center_type
     FROM cases c ORDER BY c.created_at DESC LIMIT 500`).all();
   const now = Date.now();
-  const acts = db.prepare(`SELECT anon_id, ts FROM events WHERE kind IN ('checkin','registered') ORDER BY ts`).all();
+  const acts = db.prepare(`SELECT anon_id, ts, status, kind FROM events WHERE kind IN ('checkin','registered','alert') ORDER BY ts`).all();
   const byId = {};
-  for (const a of acts) (byId[a.anon_id] ||= []).push(a.ts);
-  res.json(rows.map(r => ({
-    ...r,
-    days_in_system: Math.floor((now - Date.parse(r.created_at)) / 864e5),
-    activity: byId[r.anon_id] || [],
-  })));
+  for (const a of acts) (byId[a.anon_id] ||= []).push(a);
+  res.json(rows.map(r => {
+    const evs = byId[r.anon_id] || [];
+    // days held: total time the case reported 'detention', from each detention
+    // event until the next status-bearing event (or now if still detained)
+    let heldMs = 0;
+    const statusEvs = evs.filter(e => e.status);
+    for (let i = 0; i < statusEvs.length; i++) {
+      if (statusEvs[i].status !== 'detention') continue;
+      const from = Date.parse(statusEvs[i].ts);
+      let to = now;
+      for (let k = i + 1; k < statusEvs.length; k++) {
+        if (statusEvs[k].status !== 'detention') { to = Date.parse(statusEvs[k].ts); break; }
+      }
+      // skip forward over consecutive detention events (counted via `to` search)
+      while (i + 1 < statusEvs.length && statusEvs[i + 1].status === 'detention') i++;
+      heldMs += Math.max(0, to - from);
+    }
+    return {
+      ...r,
+      days_in_system: Math.floor((now - Date.parse(r.created_at)) / 864e5),
+      days_held: Math.round(heldMs / 864e5),
+      has_alert: evs.some(e => e.kind === 'alert'),
+      activity: evs.map(e => [e.ts, e.status || e.kind]),
+    };
+  }));
 });
 
 // --- Public per-case timeline: no GPS, notes, or documents ---
@@ -275,6 +295,33 @@ app.get('/api/stats.csv', (_req, res) => {
   res.setHeader('Content-Type', 'text/csv');
   res.setHeader('Content-Disposition', 'attachment; filename="refugeestatus-centers.csv"');
   res.send(toCsv(rows));
+});
+
+// --- Appointments / deadlines (BFA interviews, appeal deadlines) ---
+// Owner manages; NGO with consent can view. Creation is also chained as an event.
+app.post('/api/appointment', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const { due_ts, title } = req.body || {};
+  if (!due_ts || !title || isNaN(Date.parse(due_ts))) return res.status(400).json({ error: 'due_ts (ISO) and title required' });
+  db.prepare('INSERT INTO appointments (anon_id, due_ts, title, created_at) VALUES (?,?,?,?)')
+    .run(anon_id, due_ts, String(title).slice(0, 200), new Date().toISOString());
+  appendEvent({ anon_id, kind: 'appointment', note: `${title} due ${due_ts}` });
+  res.json({ ok: true });
+});
+
+app.post('/api/appointment/done', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  db.prepare('UPDATE appointments SET done=1 WHERE id=? AND anon_id=?').run(Number(req.body?.id), anon_id);
+  res.json({ ok: true });
+});
+
+app.get('/api/appointments/:anonId', (req, res) => {
+  let anon_id = auth(req);
+  if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'appointments');
+  if (!anon_id) return res.status(403).json({ error: 'permission required' });
+  res.json(db.prepare('SELECT id, due_ts, title, done, created_at FROM appointments WHERE anon_id=? ORDER BY due_ts').all(anon_id));
 });
 
 // --- Audit: anyone can verify the hash chain of a case (no private data) ---

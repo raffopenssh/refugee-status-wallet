@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const db = new Database(path.join(__dirname, 'refugeestatus.db'));
+const db = new Database(process.env.RS_DB || path.join(__dirname, 'refugeestatus.db'));
 db.pragma('journal_mode = WAL');
 
 db.exec(`
@@ -59,6 +59,14 @@ CREATE TABLE IF NOT EXISTS access_log (
 
 // guarded migrations
 try { db.exec('ALTER TABLE cases ADD COLUMN erased INTEGER DEFAULT 0'); } catch { /* exists */ }
+db.exec(`CREATE TABLE IF NOT EXISTS appointments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  anon_id TEXT NOT NULL REFERENCES cases(anon_id),
+  due_ts TEXT NOT NULL,         -- when the interview / deadline is
+  title TEXT NOT NULL,          -- e.g. 'BFA interview', 'appeal deadline'
+  created_at TEXT NOT NULL,
+  done INTEGER DEFAULT 0
+)`);
 
 const seeded = db.prepare('SELECT COUNT(*) c FROM centers').get().c;
 if (!seeded) {

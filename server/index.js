@@ -17,7 +17,7 @@ function randId(groups = 2, len = 4, prefix = 'RS') {
 }
 
 function auth(req) {
-  const token = req.headers['x-case-token'] || req.body?.token;
+  const token = req.headers['x-case-token'] || req.body?.token || req.query?.token;
   const anon_id = req.params.anonId || req.body?.anon_id;
   if (!token || !anon_id) return null;
   const row = db.prepare('SELECT anon_id FROM cases WHERE anon_id=? AND token_hash=?')

@@ -18,7 +18,7 @@ type Keys =
   | 'addCase' | 'addCaseHint' | 'filterPh' | 'allStatuses' | 'details' | 'activity'
   | 'qrHint' | 'alertBtn' | 'alertSent' | 'appointments' | 'apptTitlePh' | 'apptAdd'
   | 'apptDone' | 'overdue' | 'help' | 'eraseBtn' | 'eraseConfirm' | 'erased'
-  | 'exportBtn' | 'myCodes' | 'revoke' | 'accessLog' | 'caseworker' | 'readOnly' | 'timeline';
+  | 'exportBtn' | 'myCodes' | 'revoke' | 'accessLog' | 'caseworker' | 'readOnly' | 'timeline' | 'daysHeld';
 
 const en: Record<Keys, string> = {
   title: 'refugeestatus.eu', tagline: 'Anonymous, tamper-evident tracking of refugee whereabouts. Nobody sees your details without your permission.',
@@ -45,6 +45,7 @@ const en: Record<Keys, string> = {
   erased: 'Private data erased',
   exportBtn: 'Download my case (JSON)', myCodes: 'My share codes', revoke: 'Revoke',
   accessLog: 'Who accessed my case', caseworker: 'Caseworker view', readOnly: 'Read-only, shared with consent', timeline: 'Timeline',
+  daysHeld: 'Days held',
 };
 
 const de: Record<Keys, string> = {
@@ -73,6 +74,7 @@ const de: Record<Keys, string> = {
   erased: 'Private Daten gelöscht',
   exportBtn: 'Meinen Fall herunterladen (JSON)', myCodes: 'Meine Freigabecodes', revoke: 'Widerrufen',
   accessLog: 'Wer hat meinen Fall eingesehen', caseworker: 'Sachbearbeiter-Ansicht', readOnly: 'Nur lesend, mit Zustimmung geteilt', timeline: 'Verlauf',
+  daysHeld: 'Tage angehalten',
 };
 
 const ar: Record<Keys, string> = {

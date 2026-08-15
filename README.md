@@ -24,10 +24,9 @@ person's explicit consent.
    see the private case. Every access is logged and visible to the owner.
 6. **Offline proof** — generate a signed QR snapshot of ID + status +
    chain head. Anyone can verify it later **without internet**.
-7. **Emergency alert** — one tap, publicly visible flag on the case.
-8. **Erase** — wipes private data (GPS/notes/documents), revokes all share
+7. **Erase** — wipes private data (GPS/notes/documents), revokes all share
    codes, leaves a tombstone; the chain stays intact.
-9. **Rejoin** — on any phone: scan the rejoin QR (or printed invite sticker)
+8. **Rejoin** — on any phone: scan the rejoin QR (or printed invite sticker)
    and enter the PIN. Old token is rotated out.
 
 ### NGO / lawyer / caseworker
@@ -66,7 +65,9 @@ person's explicit consent.
 
 ## Architecture
 
-- `web/` — Vite + React + TypeScript PWA (port **8000**). Service worker:
+- `web/` — Vite + React + TypeScript PWA (port **8000**). Mobile-first app UI
+  (bottom tab bar on phones, segmented nav on desktop; SVG donut/bar/sparkline
+  charts, no chart dependency). Service worker:
   cache-first app shell, network-first public API with cache fallback;
   authenticated responses are never cached. Offline outbox in localStorage.
   8 languages (en de ar fa so ps fr uk), RTL-aware. No emojis in the UI.

@@ -16,9 +16,9 @@ type Keys =
   | 'st_free' | 'st_reception' | 'st_detention' | 'st_deported' | 'st_released' | 'st_unknown'
   | 'privacy'
   | 'addCase' | 'addCaseHint' | 'filterPh' | 'allStatuses' | 'details' | 'activity'
-  | 'qrHint' | 'alertBtn' | 'alertSent' | 'appointments' | 'apptTitlePh' | 'apptAdd'
+  | 'qrHint' | 'appointments' | 'apptTitlePh' | 'apptAdd'
   | 'apptDone' | 'overdue' | 'help' | 'eraseBtn' | 'eraseConfirm' | 'erased'
-  | 'stats' | 'icsBtn' | 'icsHint' | 'resolveBtn' | 'alertResolved' | 'printBtn'
+  | 'stats' | 'icsBtn' | 'icsHint' | 'printBtn'
   | 'euNote' | 'euOver6m' | 'euDetLong' | 'missing30' | 'byStatus' | 'byCenter' | 'avgDays' | 'cases'
   | 'exportBtn' | 'myCodes' | 'revoke' | 'accessLog' | 'caseworker' | 'readOnly' | 'timeline' | 'daysHeld'
   | 'pin' | 'pinYour' | 'pinRemember' | 'pinEnter' | 'pinWrong' | 'pinLocked' | 'pinChoose' | 'pinKeep'
@@ -58,7 +58,6 @@ const en: Record<Keys, string> = {
   addCaseHint: 'Are you a refugee? Create your free anonymous ID here. No name, no papers needed. Only you control who sees your data.',
   filterPh: 'Search ID or center…', allStatuses: 'All statuses', details: 'Details', activity: 'Activity',
   qrHint: 'Scan this QR code with any phone to open your case again — even from a printed list.',
-  alertBtn: 'Emergency alert', alertSent: 'Alert recorded and publicly visible',
   appointments: 'Appointments and deadlines', apptTitlePh: 'e.g. BFA interview, appeal deadline', apptAdd: 'Add reminder',
   apptDone: 'Done', overdue: 'OVERDUE', help: 'Help',
   eraseBtn: 'Erase my private data', eraseConfirm: 'This permanently deletes your GPS points, notes and documents and revokes all share codes. Cannot be undone. Continue?',
@@ -68,7 +67,6 @@ const en: Record<Keys, string> = {
   daysHeld: 'Days held',
   stats: 'Statistics', icsBtn: 'Add to phone calendar (.ics)',
   icsHint: 'Downloads a calendar file. Your phone will remind you 2 days and 3 hours before each date. No email or phone number needed.',
-  resolveBtn: 'Resolve alert', alertResolved: 'Alert marked resolved',
   printBtn: 'Print case sheet',
   euNote: 'Thresholds follow the EU Pact on Migration and Asylum (2024): asylum decisions are due within 6 months (Regulation (EU) 2024/1348, extendable), and detention must be as short as possible with a strict upper bound (Directive (EU) 2024/1346, Return Directive 2008/115/EC).',
   euOver6m: 'Cases over 6-month decision deadline', euDetLong: 'Detention over 60 days',
@@ -158,7 +156,6 @@ const de: Record<Keys, string> = {
   addCaseHint: 'Du bist geflüchtet? Erstelle hier deine kostenlose anonyme ID. Kein Name, keine Papiere nötig. Nur du bestimmst, wer deine Daten sieht.',
   filterPh: 'ID oder Einrichtung suchen…', allStatuses: 'Alle Status', details: 'Details', activity: 'Aktivität',
   qrHint: 'Diesen QR-Code mit jedem Handy scannen, um deinen Fall wieder zu öffnen — auch von einer gedruckten Liste.',
-  alertBtn: 'Notfall-Alarm', alertSent: 'Alarm gespeichert und öffentlich sichtbar',
   appointments: 'Termine und Fristen', apptTitlePh: 'z. B. BFA-Einvernahme, Beschwerdefrist', apptAdd: 'Erinnerung anlegen',
   apptDone: 'Erledigt', overdue: 'ÜBERFÄLLIG', help: 'Hilfe',
   eraseBtn: 'Meine privaten Daten löschen', eraseConfirm: 'Löscht GPS, Notizen und Dokumente unwiderruflich und widerruft alle Freigabecodes. Fortfahren?',
@@ -168,7 +165,6 @@ const de: Record<Keys, string> = {
   daysHeld: 'Tage angehalten',
   stats: 'Statistik', icsBtn: 'In Handy-Kalender übernehmen (.ics)',
   icsHint: 'Lädt eine Kalenderdatei. Dein Handy erinnert dich 2 Tage und 3 Stunden vor jedem Termin. Keine E-Mail, keine Telefonnummer nötig.',
-  resolveBtn: 'Alarm aufheben', alertResolved: 'Alarm als aufgehoben vermerkt',
   printBtn: 'Fallblatt drucken',
   euNote: 'Schwellenwerte folgen dem EU-Migrations- und Asylpakt (2024): Asylentscheidungen binnen 6 Monaten (Verordnung (EU) 2024/1348, verlängerbar), Schubhaft so kurz wie möglich mit strikter Obergrenze (Richtlinie (EU) 2024/1346, Rückführungsrichtlinie 2008/115/EG).',
   euOver6m: 'Fälle über 6-Monats-Entscheidungsfrist', euDetLong: 'Schubhaft über 60 Tage',

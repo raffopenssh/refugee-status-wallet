@@ -106,22 +106,6 @@ test('public table computes days_held from detention spans', async () => {
   assert.strictEqual(me2.days_held, 0, 'detention span closed by release');
 });
 
-test('alert can be resolved; has_alert reflects only active alerts', async () => {
-  const { anon_id, token } = await j(await post('/api/register', {}));
-  const H = { 'X-Case-Token': token };
-  await post('/api/alert', { anon_id }, H);
-  let me = (await j(await fetch(B + '/api/public'))).find(r => r.anon_id === anon_id);
-  assert.strictEqual(me.has_alert, true, 'alert raised');
-  await post('/api/alert/resolve', { anon_id }, H);
-  me = (await j(await fetch(B + '/api/public'))).find(r => r.anon_id === anon_id);
-  assert.strictEqual(me.has_alert, false, 'alert resolved');
-  // append-only: both events remain in the audit chain
-  const audit = await j(await fetch(`${B}/api/audit/${anon_id}`));
-  assert.ok(audit.chain_intact);
-  assert.ok(audit.events.some(e => e.kind === 'alert'));
-  assert.ok(audit.events.some(e => e.kind === 'alert_resolved'));
-});
-
 test('ics calendar export: owner and consent access, valid VCALENDAR', async () => {
   const { anon_id, token } = await j(await post('/api/register', {}));
   const H = { 'X-Case-Token': token };

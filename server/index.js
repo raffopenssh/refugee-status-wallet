@@ -324,7 +324,7 @@ app.get('/api/public', (_req, res) => {
          WHERE e.anon_id=c.anon_id AND e.center_id IS NOT NULL ORDER BY seq DESC LIMIT 1) AS center_type
     FROM cases c ORDER BY c.created_at DESC LIMIT 500`).all();
   const now = Date.now();
-  const acts = db.prepare(`SELECT anon_id, ts, status, kind FROM events WHERE kind IN ('checkin','registered','alert','alert_resolved') ORDER BY ts`).all();
+  const acts = db.prepare(`SELECT anon_id, ts, status, kind FROM events WHERE kind IN ('checkin','registered') ORDER BY ts`).all();
   const byId = {};
   for (const a of acts) (byId[a.anon_id] ||= []).push(a);
   res.json(rows.map(r => {
@@ -348,8 +348,6 @@ app.get('/api/public', (_req, res) => {
       ...r,
       days_in_system: Math.floor((now - Date.parse(r.created_at)) / 864e5),
       days_held: Math.round(heldMs / 864e5),
-      // active only: an alert not followed by an alert_resolved event
-      has_alert: evs.reduce((a, e) => e.kind === 'alert' ? true : e.kind === 'alert_resolved' ? false : a, false),
       activity: evs.map(e => [e.ts, e.status || e.kind]),
     };
   }));
@@ -486,23 +484,6 @@ app.get('/api/stats', (_req, res) => {
     GROUP BY c.anon_id HAVING julianday('now') - julianday(MAX(e.ts)) > 30
     ORDER BY last_seen LIMIT 50`).all();
   res.json({ by_status: byStatus, by_center: byCenter, long_waits: longWaits, detention_over_60d: detentionLong, missing_30d: stale });
-});
-
-// --- Emergency alert: one tap, publicly visible distress flag ---
-app.post('/api/alert', (req, res) => {
-  const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
-  const { lat, lon } = req.body;
-  const r = appendEvent({ anon_id, kind: 'alert', status: null, lat, lon, note: req.body?.note || 'emergency alert' });
-  res.json({ ok: true, ...r });
-});
-
-// --- Resolve an active alert (append-only: new event, nothing deleted) ---
-app.post('/api/alert/resolve', (req, res) => {
-  const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
-  const r = appendEvent({ anon_id, kind: 'alert_resolved', status: null, note: req.body?.note || 'alert resolved' });
-  res.json({ ok: true, ...r });
 });
 
 // --- Legal aid directory (per country, static) ---

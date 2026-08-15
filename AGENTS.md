@@ -14,7 +14,20 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
 
 ## Conventions
 
-- **No emojis anywhere in the UI.** Plain-text markers only (`[rs]`, `[doc]`, `!`, `OK`).
+- **No emojis anywhere in the UI.** Plain-text markers only (`[rs]`, `[doc]`, `!`, `OK`);
+  the few icons are inline stroked SVG (`Icon`, `CloseIcon` in `App.tsx`).
+- **Design system lives in `web/src/index.css`** — CSS custom properties for
+  color/radius/shadow/easing (`--accent`, `--r-md`, `--sh-1`, `--ease`, …).
+  Use them; do not hardcode hex values or ad-hoc radii in components.
+  Buttons: base + `.primary` / `.danger` / `.ghost` / `.sm` / `.wide`.
+  Every interactive control is >= 44px tall on touch.
+- **Mobile-first**: `nav` becomes a fixed frosted bottom tab bar below 640px;
+  the public case table switches to a card list (`useMedia('(max-width: 640px)')`).
+  Desktop keeps the table and widens the container at 720px+.
+- **Charts are hand-rolled SVG/CSS**, no chart library: `Spark` (status band +
+  event ticks), `Donut` (status split), `.bar`/`.kpi` (per-center, KPIs).
+- There is **no emergency alarm feature** (removed): no `/api/alert*` endpoints,
+  no `has_alert` field. Legacy `alert` events in old chains stay untouched.
 - **Append-only event log**: never UPDATE/DELETE rows in `events`. Each event is
   hash-chained (`hash = sha256(prev_hash + canonical payload)`) → tamper-evident,
   publicly auditable via `GET /api/audit/:anonId`.
@@ -54,7 +67,7 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   chain head/len — no GPS/notes). Verified in-browser via WebCrypto with cached
   `/api/proof-key`, or server fallback `POST /api/proof/verify`.
 - **PWA/offline**: `web/public/sw.js` (never caches authenticated responses),
-  `web/src/offline.ts` localStorage outbox replays queued check-ins/alerts on
+  `web/src/offline.ts` localStorage outbox replays queued check-ins on
   reconnect, tagging notes with the original offline timestamp.
 
 ## Build / run / test

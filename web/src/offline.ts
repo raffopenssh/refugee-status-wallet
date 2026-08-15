@@ -1,11 +1,11 @@
-// Offline queue: check-ins (and alerts) made while offline are stored in
+// Offline queue: check-ins made while offline are stored in
 // localStorage and replayed when connectivity returns. Documents are NOT
 // queued (too large for localStorage; user retries when online).
 // Each queued item keeps its original timestamp in the note so the record
 // stays honest about when the check-in actually happened.
 
 export type QueuedItem = {
-  path: string;                 // /api/checkin | /api/alert
+  path: string;                 // /api/checkin
   body: Record<string, unknown>;
   token: string;
   queued_at: string;            // ISO

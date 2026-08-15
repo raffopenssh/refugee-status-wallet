@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, Fragment, type ReactNode } from 'react';
 import Legal from './Legal';
 import { QRCodeSVG } from 'qrcode.react';
 import { LANGS, RTL, T, WHY, type Lang } from './i18n';
@@ -11,32 +11,98 @@ type Tab = 'public' | 'mycase' | 'centers' | 'stats' | 'help' | 'impressum' | 'd
 type PubRow = {
   anon_id: string; status: string | null; last_seen: string | null; checkins: number;
   center: string | null; center_type: string | null; days_in_system: number;
-  days_held: number; has_alert: boolean; activity: [string, string][];
+  days_held: number; activity: [string, string][];
 };
 type Center = { id: number; country: string; name: string; type: string; operator: string; notes: string };
 type Appt = { id: number; due_ts: string; title: string; done: number };
 
 const STATUSES = ['free', 'reception', 'detention', 'deported', 'released', 'unknown'] as const;
 const SCOL: Record<string, string> = {
-  detention: '#dc2626', deported: '#7c2d12', reception: '#d97706',
-  released: '#16a34a', free: '#16a34a', unknown: '#9ca3af', registered: '#9ca3af', alert: '#dc2626',
+  detention: '#be123c', deported: '#9a3412', reception: '#d97706',
+  released: '#0a7d5f', free: '#0a7d5f', unknown: '#94a3b8', registered: '#94a3b8',
+  document: '#1d4ed8', erased: '#64748b',
 };
+const NEUTRAL = '#94a3b8';
 
 function fmt(ts?: string | null) { return ts ? new Date(ts).toLocaleDateString() : '—'; }
 function fmtT(ts?: string | null) { return ts ? new Date(ts).toLocaleString() : '—'; }
 
-// tiny dependency-free sparkline: activity dots on a time axis, colored by status
-function Spark({ act, from }: { act: [string, string][]; from: string }) {
-  const w = 96, h = 18;
-  const t0 = Date.parse(from), t1 = Date.now();
-  const span = Math.max(t1 - t0, 864e5);
+// Minimal line-glyph icons for the mobile tab bar (no emoji, no icon font).
+function CloseIcon() {
   return (
-    <svg width={w} height={h} className="spark" aria-hidden="true">
-      <line x1={0} y1={h / 2} x2={w} y2={h / 2} stroke="#e5e7eb" strokeWidth={1} />
-      {act.map(([ts, st], i) => {
-        const x = 3 + ((Date.parse(ts) - t0) / span) * (w - 6);
-        return <circle key={i} cx={x} cy={h / 2} r={st === 'alert' ? 4 : 2.5} fill={SCOL[st] || '#9ca3af'} />;
-      })}
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"
+      stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+  );
+}
+
+function Icon({ name }: { name: string }) {
+  const d: Record<string, string> = {
+    public: 'M3 5h18M3 12h18M3 19h12',
+    mycase: 'M4 7h16v13H4zM9 7V4h6v3',
+    centers: 'M3 20h18M6 20V9l6-4 6 4v11M10 20v-5h4v5',
+    stats: 'M4 19V10M10 19V5M16 19v-6M22 19H2',
+    help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M9.5 9.5A2.5 2.5 0 1 1 12 12v2M12 17.2v.1',
+  };
+  return (
+    <svg className="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"
+      stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d[name] || ''} />
+    </svg>
+  );
+}
+
+// Activity sparkline: a soft status band over time plus event ticks. Renders
+// crisply at any width (viewBox + preserveAspectRatio=none on the band).
+function Spark({ act, from }: { act: [string, string][]; from: string }) {
+  const w = 108, h = 22, pad = 3;
+  const t0 = Date.parse(from) || Date.now() - 864e5;
+  const t1 = Date.now();
+  const span = Math.max(t1 - t0, 864e5);
+  const x = (ts: string) => pad + ((Date.parse(ts) - t0) / span) * (w - 2 * pad);
+  // status segments: each status event colors the track until the next one
+  const segs = act.map(([ts, st], i) => ({
+    x0: x(ts), x1: i + 1 < act.length ? x(act[i + 1][0]) : w - pad, st,
+  }));
+  const last = act[act.length - 1];
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} width={w} height={h} className="spark" aria-hidden="true">
+      <rect x={pad} y={h / 2 - 3} width={w - 2 * pad} height={6} rx={3} fill="#eef1f5" />
+      {segs.map((s, i) => (
+        <rect key={i} x={s.x0} y={h / 2 - 3} width={Math.max(2, s.x1 - s.x0)} height={6} rx={3}
+          fill={SCOL[s.st] || NEUTRAL} opacity={0.28} />
+      ))}
+      {act.map(([ts, st], i) => (
+        <circle key={i} cx={x(ts)} cy={h / 2} r={2.2} fill={SCOL[st] || NEUTRAL} />
+      ))}
+      {last && <circle cx={x(last[0])} cy={h / 2} r={3.4} fill={SCOL[last[1]] || NEUTRAL}
+        stroke="#fff" strokeWidth={1.5} />}
+    </svg>
+  );
+}
+
+// Donut chart for status distribution — pure SVG, no chart dependency.
+function Donut({ data, size = 132 }: { data: { key: string; n: number; color: string }[]; size?: number }) {
+  const total = data.reduce((s, d) => s + d.n, 0) || 1;
+  const r = size / 2 - 9, c = 2 * Math.PI * r;
+  let off = 0;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="donut" aria-hidden="true">
+      <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#eef1f5" strokeWidth={13} />
+        {data.map(d => {
+          const len = (d.n / total) * c;
+          const el = (
+            <circle key={d.key} cx={size / 2} cy={size / 2} r={r} fill="none" stroke={d.color}
+              strokeWidth={13} strokeLinecap="round"
+              strokeDasharray={`${Math.max(0, len - 2)} ${c - Math.max(0, len - 2)}`}
+              strokeDashoffset={-off} />
+          );
+          off += len;
+          return el;
+        })}
+      </g>
+      <text x="50%" y="50%" textAnchor="middle" dy="0.06em"
+        style={{ fontSize: 22, fontWeight: 700, fill: '#0f172a', letterSpacing: '-0.03em' }}>{total}</text>
     </svg>
   );
 }
@@ -46,7 +112,7 @@ function Timeline({ events, t }: { events: any[]; t: Record<string, string> }) {
     <div className="timeline">
       {events.map((e, i) => (
         <div className="tl-item" key={i}>
-          <span className="tl-dot" style={{ background: SCOL[e.status || e.kind] || '#9ca3af' }} />
+          <span className="tl-dot" style={{ background: SCOL[e.status || e.kind] || NEUTRAL }} />
           <div>
             <div className="tl-head">
               <b>{e.kind === 'document' ? `[doc] ${e.doc_type ? (t['dt_' + e.doc_type] || e.doc_type) + ' — ' : ''}${e.doc_name || ''}` : e.kind === 'checkin' ? (t['st_' + e.status] || e.status) : e.kind}</b>
@@ -130,7 +196,9 @@ export default function App() {
       <p className="tag">{t.tagline}</p>
       <nav>
         {(['public', 'mycase', 'centers', 'stats', 'help'] as Tab[]).map(x =>
-          <button key={x} className={tab === x ? 'on' : ''} onClick={() => setTab(x)}>{t[x as 'public']}</button>)}
+          <button key={x} className={tab === x ? 'on' : ''} aria-current={tab === x} onClick={() => setTab(x)}>
+            <Icon name={x} />{t[x as 'public']}
+          </button>)}
       </nav>
       {tab === 'public' && <>
         {hint && <StartHint t={t} onOpen={() => setTab('mycase')} onDismiss={() => setHint(false)} />}
@@ -234,27 +302,48 @@ type SortKey = 'anon_id' | 'status' | 'days_in_system' | 'days_held' | 'checkins
 
 // Aggregate statistics for administrations/NGOs, framed by the EU Pact on
 // Migration and Asylum (2024): 6-month decision deadline, detention as short
-// as possible. Pure HTML/CSS bars, no chart dependency.
+// as possible. Pure SVG/CSS charts, no chart dependency.
 function Stats({ t }: { t: Record<string, string> }) {
   const [d, setD] = useState<any>(null);
   useEffect(() => { fetch('/api/stats').then(r => r.json()).then(setD); }, []);
-  if (!d) return <div className="card">…</div>;
+  if (!d) return <div className="card"><p className="hint">…</p></div>;
   const total = d.by_status.reduce((s: number, r: any) => s + r.n, 0) || 1;
   const maxCases = Math.max(...d.by_center.map((c: any) => c.cases), 1);
+  const donut = d.by_status.map((r: any) => ({ key: r.status, n: r.n, color: SCOL[r.status] || NEUTRAL }));
   const Bar = ({ frac, color }: { frac: number; color: string }) => (
-    <div className="bar"><div className="bar-fill" style={{ width: `${Math.max(2, frac * 100)}%`, background: color }} /></div>
+    <div className="bar"><div className="bar-fill" style={{ width: `${Math.max(3, frac * 100)}%`, background: color }} /></div>
   );
+  const List = ({ rows, render }: { rows: any[]; render: (r: any) => ReactNode }) =>
+    rows.length ? <>{rows.slice(0, 10).map((r: any) => (
+      <div key={r.anon_id} className="stat-row">
+        <span className="stat-label mono">{r.anon_id}</span>
+        <span className="stat-n">{render(r)}</span>
+      </div>
+    ))}</> : <p className="hint">—</p>;
   return (
     <>
       <div className="card">
+        <div className="kpis">
+          <div className="kpi"><div className="kpi-n">{total}</div><div className="kpi-l">{t.public}</div></div>
+          <div className="kpi"><div className="kpi-n" style={{ color: SCOL.detention }}>{d.detention_over_60d.length}</div><div className="kpi-l">{t.euDetLong}</div></div>
+          <div className="kpi"><div className="kpi-n" style={{ color: SCOL.reception }}>{d.long_waits.length}</div><div className="kpi-l">{t.euOver6m}</div></div>
+          <div className="kpi"><div className="kpi-n">{d.missing_30d.length}</div><div className="kpi-l">{t.missing30}</div></div>
+        </div>
+      </div>
+      <div className="card">
         <h3>{t.byStatus}</h3>
-        {d.by_status.map((r: any) => (
-          <div key={r.status} className="stat-row">
-            <span className="stat-label">{t['st_' + r.status] || r.status}</span>
-            <Bar frac={r.n / total} color={SCOL[r.status] || '#9ca3af'} />
-            <span className="stat-n">{r.n}</span>
+        <div className="donut-wrap">
+          <Donut data={donut} />
+          <div className="donut-legend">
+            {d.by_status.map((r: any) => (
+              <div key={r.status} className="legend-row">
+                <span className="legend-dot" style={{ background: SCOL[r.status] || NEUTRAL }} />
+                <span className="legend-name">{t['st_' + r.status] || r.status}</span>
+                <span className="legend-n">{r.n} · {Math.round((r.n / total) * 100)}%</span>
+              </div>
+            ))}
           </div>
-        ))}
+        </div>
       </div>
       <div className="card">
         <h3>{t.byCenter}</h3>
@@ -268,37 +357,36 @@ function Stats({ t }: { t: Record<string, string> }) {
       </div>
       <div className="card">
         <h3>{t.euOver6m} ({d.long_waits.length})</h3>
-        {d.long_waits.slice(0, 10).map((r: any) => (
-          <div key={r.anon_id} className="stat-row">
-            <span className="stat-label mono">{r.anon_id}</span>
-            <span className="stat-n">{r.days} {t.days.toLowerCase()}</span>
-          </div>
-        ))}
+        <List rows={d.long_waits} render={(r: any) => `${r.days} ${t.days.toLowerCase()}`} />
         <h3>{t.euDetLong} ({d.detention_over_60d.length})</h3>
-        {d.detention_over_60d.slice(0, 10).map((r: any) => (
-          <div key={r.anon_id} className="stat-row">
-            <span className="stat-label mono">{r.anon_id}</span>
-            <span className="stat-n" style={{ color: SCOL.detention }}>{r.days} {t.daysHeld.toLowerCase()}</span>
-          </div>
-        ))}
+        <List rows={d.detention_over_60d} render={(r: any) =>
+          <span style={{ color: SCOL.detention }}>{r.days} {t.daysHeld.toLowerCase()}</span>} />
         <h3>{t.missing30} ({d.missing_30d.length})</h3>
-        {d.missing_30d.slice(0, 10).map((r: any) => (
-          <div key={r.anon_id} className="stat-row">
-            <span className="stat-label mono">{r.anon_id}</span>
-            <span className="stat-n">{fmt(r.last_seen)}</span>
-          </div>
-        ))}
-        <p className="hint">{t.euNote}</p>
+        <List rows={d.missing_30d} render={(r: any) => fmt(r.last_seen)} />
+        <p className="hint" style={{ marginTop: 16 }}>{t.euNote}</p>
         <div className="btnrow">
-          <a href="/api/stats.csv"><button>CSV: {t.byCenter}</button></a>
-          <a href="/api/public.csv"><button>CSV: {t.public}</button></a>
+          <a href="/api/stats.csv"><button className="sm">CSV: {t.byCenter}</button></a>
+          <a href="/api/public.csv"><button className="sm">CSV: {t.public}</button></a>
         </div>
       </div>
     </>
   );
 }
 
+// Live media query (mobile card list vs. desktop table).
+function useMedia(query: string) {
+  const [m, setM] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setM(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [query]);
+  return m;
+}
+
 function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, string>; lang: Lang; onOpenCase: () => void; hideAdd?: boolean }) {
+  const narrow = useMedia('(max-width: 640px)');
   const [rows, setRows] = useState<PubRow[]>([]);
   const [q, setQ] = useState('');
   const [st, setSt] = useState('');
@@ -330,7 +418,9 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
     }
   };
   const Th = ({ k, label }: { k: SortKey; label: string }) => (
-    <th className="sortable" onClick={() => clickSort(k)}>{label}{sort === k ? (dir === 1 ? ' \u2191' : ' \u2193') : ''}</th>
+    <th className="sortable" onClick={() => clickSort(k)}>
+      {label}{sort === k && <span className="caret"> {dir === 1 ? '▲' : '▼'}</span>}
+    </th>
   );
 
   if (adding) return <NewCase t={t} lang={lang} onBack={() => setAdding(false)} onDone={onOpenCase} />;
@@ -346,11 +436,43 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
       <div className="card">
         <div className="filters">
           <input value={q} onChange={e => setQ(e.target.value)} placeholder={t.filterPh} />
-          <select value={st} onChange={e => setSt(e.target.value)} style={{ width: 'auto' }}>
+          <select value={st} onChange={e => setSt(e.target.value)}>
             <option value="">{t.allStatuses}</option>
             {STATUSES.map(s => <option key={s} value={s}>{t['st_' + s]}</option>)}
           </select>
         </div>
+        {narrow ? (
+          <div className="caselist">
+            {view.map(r => (
+              <div key={r.anon_id} className={`caseitem ${open === r.anon_id ? 'open' : ''}`}
+                role="button" tabIndex={0} onClick={() => toggle(r.anon_id)}>
+                <div className="caseitem-top">
+                  <span className="mono">{r.anon_id}</span>
+                  <span className={`pill ${r.status || ''}`}>{t['st_' + (r.status || 'unknown')] || r.status}</span>
+                </div>
+                <div className="caseitem-meta">
+                  <Spark act={r.activity} from={r.activity[0]?.[0] || r.last_seen || ''} />
+                </div>
+                <div className="caseitem-facts">
+                  <span>{t.days}: <b className={r.days_in_system > 180 ? 'days-bad' : ''}>{r.days_in_system}</b></span>
+                  {r.days_held > 0 && <span>{t.daysHeld}: <b className={r.days_held > 90 ? 'days-bad' : ''}>{r.days_held}</b></span>}
+                  <span>{t.lastSeen}: <b>{fmt(r.last_seen)}</b></span>
+                </div>
+                {open === r.anon_id && (
+                  <div className="caseitem-detail" onClick={e => e.stopPropagation()}>
+                    <Timeline events={detail[r.anon_id] || []} t={t} />
+                    <div className="detail-qr" style={{ margin: '10px auto 0' }}>
+                      <QRCodeSVG value={`${location.origin}/?id=${r.anon_id}`} size={92} />
+                      <div className="hint">{t.qrHint}</div>
+                      {r.center && <div className="tl-sub">{r.center}</div>}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+            {!view.length && <p className="hint">{t.none}</p>}
+          </div>
+        ) : (
         <div className="tbl-scroll">
           <table>
             <thead><tr>
@@ -358,14 +480,14 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
               <Th k="status" label={t.status} />
               <Th k="days_in_system" label={t.days} />
               <Th k="days_held" label={t.daysHeld} />
-              <th>{t.activity}</th>
+              <th style={{ width: 130 }}>{t.activity}</th>
               <Th k="last_seen" label={t.lastSeen} />
             </tr></thead>
             <tbody>
               {view.map(r => (
-                <>
-                  <tr key={r.anon_id} className={`rowbtn ${open === r.anon_id ? 'openrow' : ''}`} onClick={() => toggle(r.anon_id)}>
-                    <td className="mono">{r.has_alert && <span className="alert-flag">! </span>}{r.anon_id}</td>
+                <Fragment key={r.anon_id}>
+                  <tr className={`rowbtn ${open === r.anon_id ? 'openrow' : ''}`} onClick={() => toggle(r.anon_id)}>
+                    <td className="mono">{r.anon_id}</td>
                     <td><span className={`pill ${r.status || ''}`}>{t['st_' + (r.status || 'unknown')] || r.status}</span></td>
                     <td className={r.days_in_system > 180 ? 'days-bad' : ''}>{r.days_in_system}</td>
                     <td className={r.days_held > 90 ? 'days-bad' : ''}>{r.days_held || '—'}</td>
@@ -373,23 +495,24 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
                     <td>{fmt(r.last_seen)}</td>
                   </tr>
                   {open === r.anon_id && (
-                    <tr key={r.anon_id + '-d'} className="detail-row"><td colSpan={6}>
+                    <tr className="detail-row"><td colSpan={6}>
                       <div className="detail-flex">
                         <Timeline events={detail[r.anon_id] || []} t={t} />
                         <div className="detail-qr">
-                          <QRCodeSVG value={`${location.origin}/?id=${r.anon_id}`} size={84} />
+                          <QRCodeSVG value={`${location.origin}/?id=${r.anon_id}`} size={92} />
                           <div className="hint">{t.qrHint}</div>
                           {r.center && <div className="tl-sub">{r.center}</div>}
                         </div>
                       </div>
                     </td></tr>
                   )}
-                </>
+                </Fragment>
               ))}
-              {!view.length && <tr><td colSpan={6}>{t.none}</td></tr>}
+              {!view.length && <tr><td colSpan={6} className="hint">{t.none}</td></tr>}
             </tbody>
           </table>
         </div>
+        )}
       </div>
     </>
   );
@@ -563,7 +686,7 @@ function NewCase({ t, lang, onBack, onHave, onDone }: { t: Record<string, string
       <button className="primary wide" disabled={busy || pin.length !== 6} onClick={() => create(pin)}>{t.createBtn}</button>
       <div className="btnrow" style={{ justifyContent: 'center' }}>
         <button onClick={() => setPin(String(Math.floor(Math.random() * 1e6)).padStart(6, '0'))}>{t.pinSuggest}</button>
-        {onBack && <button onClick={onBack}>← {t.back}</button>}
+        {onBack && <button className="ghost" onClick={onBack}>{t.back}</button>}
       </div>
       {err && <p className="err">{err}</p>}
       {onHave && (
@@ -641,7 +764,7 @@ function Rejoin({ t, presetKey, onBack, onNew, onDone }: { t: Record<string, str
           {scanning ? (
             <div className="cam-wrap">
               <video ref={videoRef} className="cam" muted />
-              <button onClick={stopCam}>✕</button>
+              <button onClick={stopCam} aria-label="close"><CloseIcon /></button>
             </div>
           ) : (
             <div className="btnrow rejoin-src">
@@ -669,8 +792,8 @@ function Rejoin({ t, presetKey, onBack, onNew, onDone }: { t: Record<string, str
       {err && <p className="err">{err}</p>}
       <div className="btnrow" style={{ justifyContent: 'center' }}>
         {key && !presetKey
-          ? <button onClick={() => { setKey(''); setPin(''); setErr(''); }}>← {t.back}</button>
-          : <button onClick={onBack}>← {t.back}</button>}
+          ? <button className="ghost" onClick={() => { setKey(''); setPin(''); setErr(''); }}>{t.back}</button>
+          : <button className="ghost" onClick={onBack}>{t.back}</button>}
       </div>
       <details className="lost">
         <summary>{t.lostTitle}</summary>
@@ -793,7 +916,7 @@ function MyKey({ t, anonId, token, onSwitch }: { t: Record<string, string>; anon
           <p className="hint">{t.pinSame}</p>
           <div className="btnrow">
             <button className="primary" disabled={busy || pin.length !== 6} onClick={() => changePin(pin)}>{t.pinKeep}</button>
-            <button onClick={() => { setChanging(false); setPin(''); }}>← {t.back}</button>
+            <button className="ghost" onClick={() => { setChanging(false); setPin(''); }}>{t.back}</button>
           </div>
         </>
       )}
@@ -849,24 +972,6 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
       enqueue({ path: '/api/checkin', body, token });
       setMsg(t.queued);
     }
-  };
-
-  const alert_ = async () => {
-    const { lat, lon } = await gps();
-    const body = { anon_id: anonId, lat, lon };
-    try {
-      const r = await fetch('/api/alert', { method: 'POST', headers: hdrs, body: JSON.stringify(body) });
-      if (r.status === 503 && (await r.clone().json().catch(() => ({}))).error === 'offline') throw new Error('offline');
-      setMsg(r.ok ? t.alertSent : (await r.json()).error);
-    } catch {
-      enqueue({ path: '/api/alert', body, token });
-      setMsg(t.queued);
-    }
-  };
-
-  const resolveAlert = async () => {
-    const r = await fetch('/api/alert/resolve', { method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId }) });
-    setMsg(r.ok ? t.alertResolved : (await r.json()).error);
   };
 
   const downloadIcs = () => { window.open(`/api/appointments/${anonId}/calendar.ics?token=${encodeURIComponent(token)}`, '_blank'); };
@@ -971,7 +1076,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
       <div className="card">
         <div className="case-head">
           <div><label>{t.anonId}</label><div className="mono big-id">{anonId}</div></div>
-          <button onClick={() => setShowKey(k => !k)}>{showKey ? t.hide : t.showKey}</button>
+          <button className="sm" onClick={() => setShowKey(k => !k)}>{showKey ? t.hide : t.showKey}</button>
         </div>
         <p className="hint">{t.onePlace}</p>
         {showKey && <MyKey t={t} anonId={anonId} token={token} onSwitch={() => setMode('rejoin')} />}
@@ -989,12 +1094,10 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
         <label><input type="checkbox" style={{ width: 'auto' }} checked={useGps} onChange={e => setUseGps(e.target.checked)} /> {t.useGps}</label>
         <div className="btnrow">
           <button className="primary" onClick={checkin} disabled={!ready}>{t.send}</button>
-          <button className="danger" onClick={alert_} disabled={!ready}>! {t.alertBtn}</button>
-          <button onClick={resolveAlert} disabled={!ready}>{t.resolveBtn}</button>
           <button onClick={printSheet} disabled={!ready}>{t.printBtn}</button>
         </div>
         <div style={{ display: 'none' }}><QRCodeSVG id="case-qr" value={localStorage.getItem('rejoin_key') ? `${location.origin}/?rejoin=${localStorage.getItem('rejoin_key')}` : `${location.origin}/?id=${anonId}`} size={140} /></div>
-        {msg && <p className={msg === t.sent || msg === t.alertSent || msg === t.erased ? 'ok' : 'err'}>{msg}</p>}
+        {msg && <p className={msg === t.sent || msg === t.erased ? 'ok' : 'err'}>{msg}</p>}
       </div>
 
       <div className="card">
@@ -1013,9 +1116,9 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
           <div key={a.id} className={`appt ${Date.parse(a.due_ts) < now ? 'appt-over' : ''}`}>
             <div>
               <b>{a.title}</b> — {fmtT(a.due_ts)}
-              {Date.parse(a.due_ts) < now && <span className="alert-flag"> {t.overdue}</span>}
+              {Date.parse(a.due_ts) < now && <span className="overdue-flag"> {t.overdue}</span>}
             </div>
-            <button onClick={() => doneAppt(a.id)}>{t.apptDone}</button>
+            <button className="sm" onClick={() => doneAppt(a.id)}>{t.apptDone}</button>
           </div>
         ))}
       </div>
@@ -1041,7 +1144,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
               <div key={c.code} className="appt">
                 <span className="mono">{c.code}</span>
                 <span className="hint">{c.revoked ? 'revoked' : `→ ${fmt(c.expires_at)}`}</span>
-                {!c.revoked && <button onClick={() => revoke(c.code)}>{t.revoke}</button>}
+                {!c.revoked && <button className="sm" onClick={() => revoke(c.code)}>{t.revoke}</button>}
               </div>
             ))}
             {accesses.length > 0 && (
@@ -1136,7 +1239,7 @@ function ProofChecker({ t }: { t: Record<string, string> }) {
       {scanning ? (
         <div className="cam-wrap">
           <video ref={videoRef} className="cam" muted />
-          <button onClick={() => { stopRef.current?.(); stopRef.current = null; setScanning(false); }}>✕</button>
+          <button aria-label="close" onClick={() => { stopRef.current?.(); stopRef.current = null; setScanning(false); }}><CloseIcon /></button>
         </div>
       ) : (
         <div className="btnrow">
@@ -1329,7 +1432,7 @@ function BatchTool({ t }: { t: Record<string, string> }) {
           <p className="hint">! {t.batchKeep}</p>
           <div className="btnrow">
             <button className="primary" onClick={printSheet}>{t.batchPrint}</button>
-            <button onClick={() => setBatch(null)}>← {t.back}</button>
+            <button className="ghost" onClick={() => setBatch(null)}>{t.back}</button>
           </div>
           <div style={{ display: 'none' }} ref={qrsRef}>
             {batch.keys.map((k, i) => (

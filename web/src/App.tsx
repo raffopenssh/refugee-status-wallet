@@ -7,13 +7,15 @@ import { decodeQrFile, scanCamera, parseRejoin } from './qr';
 import { enqueue, flushQueue, getQueue } from './offline';
 import { verifyProof, type ProofPayload } from './proof';
 import { solvePow, deviceHeaders } from './pow';
-import { saveBlob, shareBlob, saveUrl, canShareFiles, platform, qrCardPng } from './save';
+import { saveBlob, shareFile, shareText, saveUrl, canShareFiles, canShareText, platform, qrCardPng } from './save';
 import './index.css';
 
 type Trust = 'verified' | 'active' | 'new' | 'flagged';
 
 // 'centers' is the merged Facilities & figures tab (former "Centers" + "Statistics").
 type Tab = 'public' | 'mycase' | 'centers' | 'help' | 'about' | 'impressum' | 'datenschutz';
+// Screens inside an open case. One at a time, always reachable from 'home'.
+type View = 'home' | 'checkin' | 'docs' | 'share' | 'appts' | 'family' | 'history' | 'proof' | 'key';
 type PubRow = {
   anon_id: string; status: string | null; last_seen: string | null; checkins: number;
   center: string | null; center_type: string | null; days_in_system: number;
@@ -223,6 +225,57 @@ function Receipt({ t, entry, queued, onClose }: {
     </div>
   );
 }
+
+// The standing answer to "have I already checked in?", at the top of the case
+// home screen. The receipt is the moment; this is the state, and it survives
+// closing the receipt, locking the phone and coming back tomorrow.
+function LastCheckin({ t, entry }: { t: Record<string, string>; entry?: any }) {
+  if (!entry) return <div className="laststate none"><b>{t.lastNone}</b><span>{t.lastNoneSub}</span></div>;
+  const days = Math.floor((Date.now() - Date.parse(entry.ts)) / 86400000);
+  const when = days <= 0 ? t.lastToday : days === 1 ? t.lastYesterday : `${days} ${t.lastDaysAgo}`;
+  return (
+    <div className={`laststate ${days >= 7 ? 'stale' : ''}`}>
+      <b>{t.lastTitle}: {when}</b>
+      <div className="rc-facts">
+        <span className="chip">{t['st_' + entry.status] || entry.status}</span>
+        {entry.center && <span className="chip">{entry.center}</span>}
+      </div>
+      <span>{fmtT(entry.ts)}</span>
+      {days >= 7 && <span className="stale-note">{t.lastStale}</span>}
+    </div>
+  );
+}
+
+// One thing you can do, as a big tappable row. Everything a case can do is on
+// this list — nothing is discovered by scrolling far enough.
+function HubTile({ onClick, title, sub, badge, icon }: {
+  onClick: () => void; title: string; sub: string; badge?: string; icon: React.ReactNode;
+}) {
+  return (
+    <button className="hubtile" onClick={onClick}>
+      <span className="hub-ic" aria-hidden="true">{icon}</span>
+      <span className="hub-txt">
+        <span className="hub-t">{title}{badge ? <span className="chip hub-n">{badge}</span> : null}</span>
+        <span className="hub-s">{sub}</span>
+      </span>
+      <span className="hub-go" aria-hidden="true"><ChevIcon /></span>
+    </button>
+  );
+}
+
+const svgProps = {
+  viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9,
+  strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true,
+};
+function DocIcon() { return <svg width="20" height="20" {...svgProps}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></svg>; }
+function ShareIcon() { return <svg width="20" height="20" {...svgProps}><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" /></svg>; }
+function CalIcon() { return <svg width="20" height="20" {...svgProps}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>; }
+function PeopleIcon() { return <svg width="20" height="20" {...svgProps}><circle cx="9" cy="8" r="3.2" /><path d="M3 20a6 6 0 0 1 12 0M16.5 5.3a3.2 3.2 0 0 1 0 5.4M18 20a6 6 0 0 0-2.2-4.6" /></svg>; }
+function ListIcon() { return <svg width="20" height="20" {...svgProps}><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" /></svg>; }
+function ShieldIcon() { return <svg width="20" height="20" {...svgProps}><path d="M12 3l7 3v6c0 4.4-3 7.8-7 9-4-1.2-7-4.6-7-9V6z" /><path d="M9 12.2l2.2 2.2L15.4 10" /></svg>; }
+function ChevIcon() { return <svg width="18" height="18" {...svgProps}><path d="M9 5l7 7-7 7" /></svg>; }
+function KeyIcon() { return <svg width="20" height="20" {...svgProps}><circle cx="8" cy="15" r="4.2" /><path d="M11 12l8.5-8.5M16.5 6.5l2 2M14.5 8.5l2 2" /></svg>; }
+function BackIcon() { return <svg width="16" height="16" {...svgProps}><path d="M15 5l-7 7 7 7" /></svg>; }
 
 // Automatic language detection, in priority order:
 //   1. ?lang= URL parameter (shareable links)
@@ -456,13 +509,6 @@ function Overview({ t }: { t: Record<string, string> }) {
   const Bar = ({ frac, color }: { frac: number; color: string }) => (
     <div className="bar"><div className="bar-fill" style={{ width: `${Math.max(3, frac * 100)}%`, background: color }} /></div>
   );
-  const List = ({ rows, render }: { rows: any[]; render: (r: any) => ReactNode }) =>
-    rows.length ? <>{rows.slice(0, 10).map((r: any) => (
-      <div key={r.anon_id} className="stat-row">
-        <span className="stat-label mono">{r.anon_id}</span>
-        <span className="stat-n">{render(r)}</span>
-      </div>
-    ))}</> : <p className="hint">—</p>;
   return (
     <>
       <div className="card">
@@ -563,18 +609,67 @@ function Overview({ t }: { t: Record<string, string> }) {
       </div>
       <div className="card">
         <h3>{t.euOver6m} ({d.long_waits.length})</h3>
-        <List rows={d.long_waits} render={(r: any) => `${r.days} ${t.days.toLowerCase()}`} />
+        <EdgeList t={t} rows={d.long_waits} why={t.euOver6mWhy}
+          metric={(r: any) => `${r.days} ${t.daysUnit}`} bad={() => true} />
         <h3>{t.euDetLong} ({d.detention_over_60d.length})</h3>
-        <List rows={d.detention_over_60d} render={(r: any) =>
-          <span style={{ color: SCOL.detention }}>{r.days} {t.daysHeld.toLowerCase()}</span>} />
+        <EdgeList t={t} rows={d.detention_over_60d} why={t.euDetLongWhy}
+          metric={(r: any) => `${r.days} ${t.daysUnit}`} bad={() => true}
+          extra={(r: any) => `${t.since}: ${fmt(r.since)}`} />
         <h3>{t.missing30} ({d.missing_30d.length})</h3>
-        <List rows={d.missing_30d} render={(r: any) => fmt(r.last_seen)} />
+        <EdgeList t={t} rows={d.missing_30d} why={t.missing30Why}
+          metric={(r: any) => r.days_since_seen != null ? `${r.days_since_seen} ${t.daysUnit}` : fmt(r.last_seen)}
+          bad={(r: any) => (r.days_since_seen || 0) > 60} hideLastSeenDelta />
         <p className="hint" style={{ marginTop: 16 }}>{t.euNote}</p>
         <div className="btnrow">
           <a href="/api/stats.csv"><button className="sm">CSV: {t.byCenter}</button></a>
           <a href="/api/public.csv"><button className="sm">CSV: {t.public}</button></a>
         </div>
       </div>
+    </>
+  );
+}
+
+// Edge-case rows (the three lists at the bottom of the Centers tab). These are
+// the numbers people quote, and a row used to read "RS-XXXX-XXXX  514 days" —
+// which does not say where the person is, what their status is, or whether
+// anyone has heard from them since. Now each row carries the same public-safe
+// context the public table already shows: status, last known facility, trust
+// tier, last seen (absolute date and days ago) and how many check-ins back it
+// up. Nothing private: no GPS, no notes, no documents.
+function EdgeList({ t, rows, why, metric, bad, extra, hideLastSeenDelta }: {
+  t: Record<string, string>; rows: any[]; why: string;
+  metric: (r: any) => ReactNode; bad?: (r: any) => boolean;
+  extra?: (r: any) => ReactNode; hideLastSeenDelta?: boolean;
+}) {
+  const [all, setAll] = useState(false);
+  const shown = all ? rows : rows.slice(0, 8);
+  return (
+    <>
+      <p className="hint edge-why">{why}</p>
+      {shown.length ? <div className="edge-list">{shown.map((r: any) => (
+        <div key={r.anon_id} className="edge-row">
+          <div className="edge-main">
+            <span className="mono edge-id">{r.anon_id}</span>
+            <span className={`pill ${r.status || ''}`}>{t['st_' + (r.status || 'unknown')] || r.status}</span>
+            <CenterTag t={t} name={r.center} type={r.center_type} budget={30} />
+            <TrustChip t={t} tier={r.trust} />
+          </div>
+          <div className="edge-side">
+            <span className={`edge-metric ${bad?.(r) ? 'days-bad' : ''}`}>{metric(r)}</span>
+            <span className="edge-sub">
+              {extra ? <>{extra(r)}{' \u00b7 '}</> : null}
+              {t.lastSeen}: {fmt(r.last_seen)}
+              {!hideLastSeenDelta && r.days_since_seen != null && ` (${r.days_since_seen} ${t.daysUnit})`}
+              {' \u00b7 '}{t.checkins}: {r.checkins ?? 0}
+            </span>
+          </div>
+        </div>
+      ))}</div> : <p className="hint">{t.none}</p>}
+      {rows.length > 8 && (
+        <button className="sm ghost" onClick={() => setAll(a => !a)}>
+          {all ? t.showLess : `${t.showAll} (${rows.length})`}
+        </button>
+      )}
     </>
   );
 }
@@ -863,7 +958,7 @@ function KeepCard({ t, anonId, pin, rejoinKey, onDone, doneLabel, compact }: {
 }) {
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [done, setDone] = useState<'' | 'saved' | 'shared' | 'failed'>('');
+  const [done, setDone] = useState<'' | 'saved' | 'shared' | 'failed' | 'sharedLink' | 'shareNo'>('');
   const [busy, setBusy] = useState(false);
   const [nudge, setNudge] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -874,33 +969,52 @@ function KeepCard({ t, anonId, pin, rejoinKey, onDone, doneLabel, compact }: {
   };
   // The picture we hand over is a small poster, not a naked QR: three weeks
   // later, in a gallery full of screenshots, it has to explain itself.
-  const png = async () => {
+  //
+  // It is rendered once, up front, and kept: navigator.share() only works while
+  // the browser still considers the click "live", and awaiting an SVG->canvas
+  // decode inside the handler spends that activation. That was the bug behind
+  // "An jemanden senden" doing nothing — iOS threw NotAllowedError, and the old
+  // code swallowed it.
+  const [card, setCard] = useState<Blob | null>(null);
+  const name = `refugeestatus-${anonId}.png`;
+  const render = async () => {
     const svg = boxRef.current?.querySelector('svg');
     if (!svg) return null;
-    return qrCardPng(svg as SVGElement, {
-      anonId, caption: t.cardCaption, note: t.cardNote,
-    });
+    const b = await qrCardPng(svg as SVGElement, { anonId, caption: t.cardCaption, note: t.cardNote });
+    if (b) setCard(b);
+    return b;
   };
-  const name = `refugeestatus-${anonId}.png`;
+  useEffect(() => { setCard(null); const id = setTimeout(render, 0); return () => clearTimeout(id); },
+    // re-render when the code or the language of the caption changes
+    [rejoinKey, anonId, t.cardCaption]);
   // Save = keep it on this phone (Downloads/Photos). Share = send it somewhere.
   // Keeping these apart matters: the old single button opened the share sheet
   // on Android, where the obvious targets are chat apps, not the gallery.
   const save = async () => {
     setBusy(true);
     try {
-      const b = await png();
+      const b = card || await render();
       if (!b) { setDone('failed'); return; }
       const r = await saveBlob(b, name, anonId);
       setDone(r);
       if (r !== 'failed') setSaved(true);
     } finally { setBusy(false); }
   };
+  // Sending: file if the platform takes files, otherwise the link as text
+  // (desktop Chrome, and Android browsers that refuse image/png), otherwise say
+  // so and leave the copy button as the way out. Never a dead button.
   const shareIt = async () => {
     setBusy(true);
     try {
-      const b = await png();
-      if (!b) return;
-      if (await shareBlob(b, name, anonId)) { setDone('shared'); setSaved(true); }
+      const b = card;
+      const r = b ? await shareFile(b, name, anonId) : 'unsupported';
+      if (r === 'shared') { setDone('shared'); setSaved(true); return; }
+      if (r === 'cancelled') { setDone(''); return; }
+      if (await shareText(`${t.cardCaption}\n${anonId}\n${link}`, anonId)) {
+        setDone('sharedLink'); setSaved(true); return;
+      }
+      await copy();
+      setDone('shareNo');
     } finally { setBusy(false); }
   };
   const cont = () => { if (!saved && !nudge) { setNudge(true); return; } onDone?.(); };
@@ -924,14 +1038,18 @@ function KeepCard({ t, anonId, pin, rejoinKey, onDone, doneLabel, compact }: {
         <button className="primary" onClick={save} disabled={busy}>
           {plat === 'ios' ? t.saveToPhotos : t.saveToGallery}
         </button>
-        {canShareFiles() && <button onClick={shareIt} disabled={busy}>{t.shareFile}</button>}
+        {(canShareFiles() || canShareText()) &&
+          <button onClick={shareIt} disabled={busy}>{t.shareFile}</button>}
         <button onClick={copy}>{copied ? t.copied : t.copyLink}</button>
         <button onClick={() => window.print()}>{t.printBtn}</button>
       </div>
       {done && (
         <p className={done === 'failed' ? 'err' : 'ok'}>
           {done === 'saved' ? (plat === 'android' ? t.savedToDownloads : t.savedToDevice)
-            : done === 'shared' ? t.savedShared : t.saveFailed}
+            : done === 'shared' ? t.savedShared
+            : done === 'sharedLink' ? t.sharedLinkOnly
+            : done === 'shareNo' ? t.shareUnavailable
+            : t.saveFailed}
         </p>
       )}
       <div className="linkrow"><span className="mono linktext">{link}</span></div>
@@ -1319,13 +1437,15 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
   const [apptTitle, setApptTitle] = useState('');
   const [apptDue, setApptDue] = useState('');
   const [codes, setCodes] = useState<any[]>([]);
-  const [showKey, setShowKey] = useState(false);
   const [accesses, setAccesses] = useState<any[]>([]);
   const [trust, setTrust] = useState<Trust | null>(null);
   // How many times this person has checked in. Drives the walkthrough: the
   // second check-in is the moment the "this repeats" message has landed.
   const [checkins, setCheckins] = useState(0);
   const [showHow, setShowHow] = useState(false);
+  const [view, setView] = useState<View>('home');
+  const [famCount, setFamCount] = useState(0);
+  const [docMsg, setDocMsg] = useState('');
   const [howDismissed, setHowDismissed] = useState(() => localStorage.getItem('how_seen') === '1');
   const bumpCheckins = () => setCheckins(n => n + 1);
   // The owner sees how their own case is counted publicly, and what makes it
@@ -1394,12 +1514,16 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
       setReceipt({ ...shown, ts: d.ts || new Date().toISOString(), queued: false });
       setNewSeq(d.seq);
       loadHist();
+      // Back to the top of the case, where the receipt and "what now" live.
+      // Staying on the form was the bug: on Android nothing visibly moved.
+      setView('home'); window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
       // offline: queue locally, replayed automatically when back online. The
       // receipt still appears — saying nothing is what made people tap again.
       enqueue({ path: '/api/checkin', body, token });
       bumpCheckins(); setNote('');
       setReceipt({ ...shown, ts: new Date().toISOString(), queued: true });
+      setView('home'); window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally { setSending(false); }
   };
 
@@ -1447,7 +1571,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
     const buf = await f.arrayBuffer();
     const b64 = btoa(new Uint8Array(buf).reduce((s, b) => s + String.fromCharCode(b), ''));
     const r = await fetch('/api/document', { method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId, name: f.name, mime: f.type, data: b64, doc_type: docType }) });
-    if (r.ok) { const d = await r.json().catch(() => ({} as any)); setMsg(t.sent); setNewSeq(d.seq); loadHist(); }
+    if (r.ok) { const d = await r.json().catch(() => ({} as any)); setDocMsg(t.docSaved); setNewSeq(d.seq); loadHist(); }
     else setMsg(errMsg(t, await r.json()));
   };
 
@@ -1471,6 +1595,11 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
     if (r.ok) setHist((await r.json()).events); else setMsg(errMsg(t, await r.json()));
     const a = await fetch(`/api/audit/${anonId}`);
     if (a.ok) setChain((await a.json()).chain_intact);
+    // The home screen shows counts, so the household size is fetched here too
+    // rather than only while the family card happens to be on screen.
+    fetch(`/api/family/${anonId}`, { headers: { 'X-Case-Token': token } })
+      .then(x => x.ok ? x.json() : null)
+      .then(d => setFamCount(d?.members?.length || 0)).catch(() => {});
     loadAppts(); loadCodes();
   };
 
@@ -1514,19 +1643,46 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
   if (mode === 'rejoin') return <Rejoin t={t} presetKey={rejoinKey} onBack={() => setMode(token ? 'locked' : 'new')} onNew={() => setMode('new')} onDone={openSession} />;
   if (mode === 'invite') return <ClaimInvite t={t} lang={lang} inviteKey={inviteKey!} onRejoin={() => setMode('rejoin')} onDone={openSession} />;
 
-  return (
+  // Everything below the case header is one screen at a time. The old page put
+  // the check-in form, papers, sharing, family and history on one endless
+  // scroll: after tapping "Check in" on Android the receipt appeared far above
+  // the fold, the page did not move, and people concluded nothing had happened
+  // and tapped again. Now a check-in *returns you home*, where the top of the
+  // screen says in one line when you last checked in.
+  const go = (v: View) => { setView(v); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+
+  // Home needs to answer "am I done?" before anything else, so it reads the
+  // last check-in straight out of the history that is already loaded.
+  const lastCheckin = hist.filter((e: any) => e.kind === 'checkin').slice(-1)[0];
+  const docCount = hist.filter((e: any) => e.kind === 'document').length;
+  const openAppts = appts.filter(a => !a.done).length;
+  const liveCodes = codes.filter((c: any) => !c.revoked && Date.parse(c.expires_at) > now).length;
+
+  // Header stays deliberately thin: the ID and two small controls. The QR/PIN
+  // card moved into the hub as "My key" — on a 360px screen a big yellow key
+  // card above the fold pushed the one thing people came for (did my check-in
+  // land?) off the screen.
+  const header = (
+    <div className="case-head">
+      <div><label>{t.anonId}</label><div className="mono big-id">{anonId}</div></div>
+      <div className="btnrow head-actions">
+        <button className="sm ghost" onClick={() => setShowHow(h => !h)} aria-label={t.howTitle}>?</button>
+        {/* One tap to close the case again, e.g. before handing the phone over. */}
+        <button className="sm ghost" onClick={() => { lockNow(); setMode('locked'); }}>{t.lockBtn}</button>
+      </div>
+    </div>
+  );
+
+  const back = (
+    <button className="sm ghost backbtn" onClick={() => go('home')}>
+      <BackIcon /> {t.backHome}
+    </button>
+  );
+
+  if (view === 'home') return (
     <>
       <div className="card">
-        <div className="case-head">
-          <div><label>{t.anonId}</label><div className="mono big-id">{anonId}</div></div>
-          <div className="btnrow">
-            <button className="sm" onClick={() => setShowKey(k => !k)}>{showKey ? t.hide : t.showKey}</button>
-            <button className="sm ghost" onClick={() => setShowHow(h => !h)} aria-label={t.howTitle}>?</button>
-            {/* One tap to close the case again, e.g. before handing the phone over. */}
-            <button className="sm ghost" onClick={() => { lockNow(); setMode('locked'); }}>{t.lockBtn}</button>
-          </div>
-        </div>
-        <p className="hint">{t.onePlace}</p>
+        {header}
         {/* The walkthrough sticks around until the person has actually checked
             in more than once — that is the moment they have understood that a
             check-in is a repeated act, not a registration. */}
@@ -1534,118 +1690,209 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
           <HowCard t={t} checkins={checkins}
             onDone={() => { setShowHow(false); setHowDismissed(true); localStorage.setItem('how_seen', '1'); }} />
         )}
+        {/* The one thing a returning person wants to know. */}
+        {receipt
+          ? <Receipt t={t} entry={receipt} queued={receipt.queued} onClose={() => setReceipt(null)} />
+          : <LastCheckin t={t} entry={lastCheckin} />}
+
+        <div className="btnrow">
+          <button className="primary wide" onClick={() => go('checkin')}>
+            {lastCheckin || receipt ? t.checkinAgain : t.checkin}
+          </button>
+        </div>
         {trust && (
-          <p className="hint">
-            {t.yourTrust}: <TrustChip t={t} tier={trust} />{' '}
-            {trust === 'new' && t.yourTrustHint}
+          <p className="hint trustline">
+            <TrustChip t={t} tier={trust} />
           </p>
         )}
-        {showKey && <MyKey t={t} anonId={anonId} token={token} onSwitch={() => setMode('rejoin')} />}
-        <label>{t.statusL}</label>
-        <select value={status} onChange={e => setStatus(e.target.value)}>
-          {STATUSES.map(s => <option key={s} value={s}>{t['st_' + s]}</option>)}
-        </select>
-        <CenterPicker t={t} centers={centers} setCenters={setCenters} value={centerId}
-          onChange={setCenterId} useGps={useGps} pos={pos} locate={locate} anonId={anonId} token={token} />
-        <label>{t.note}</label>
-        <input value={note} onChange={e => setNote(e.target.value)} />
-        <Toggle checked={useGps} onChange={setGpsOn}
-          label={t.gpsTitle} sub={useGps ? t.gpsOn : t.gpsOff} />
-        <p className="hint gps-why">{useGps ? t.gpsWhy : t.gpsOffWarn}</p>
-        <div className="btnrow">
-          {/* One label for this action, everywhere: "Check in". The old form
-              said "Send check-in" on the button and "Saved" underneath, which
-              read like two different things happening. */}
-          <button className={`primary ${sending ? 'busy' : ''}`} onClick={checkin} disabled={!ready || sending}>
-            {sending ? t.checkinSending : t.checkin}
-          </button>
-          <button onClick={printSheet} disabled={!ready}>{t.printBtn}</button>
-        </div>
-        {receipt && (
-          <Receipt t={t} entry={receipt} queued={receipt.queued} onClose={() => setReceipt(null)} />
-        )}
-        <div style={{ display: 'none' }}><QRCodeSVG id="case-qr" value={localStorage.getItem('rejoin_key') ? `${location.origin}/?rejoin=${localStorage.getItem('rejoin_key')}` : `${location.origin}/?id=${anonId}`} size={140} /></div>
         {msg && <p className={msg === t.erased ? 'ok' : 'err'}>{msg}</p>}
       </div>
 
+      {/* "What else can I do here?" — spelled out, one tap each, with the
+          current count so the answer to "did my upload arrive?" is on screen. */}
       <div className="card">
-        <h3>{t.appointments}</h3>
-        <div className="row">
-          <div><input value={apptTitle} onChange={e => setApptTitle(e.target.value)} placeholder={t.apptTitlePh} /></div>
-          <div><input type="datetime-local" value={apptDue} onChange={e => setApptDue(e.target.value)} /></div>
+        <h3>{receipt ? t.nextTitle : t.hubTitle}</h3>
+        <div className="hub">
+          <HubTile onClick={() => go('docs')} title={t.hubDocs} sub={t.hubDocsSub}
+            badge={docCount ? `${docCount} ${t.hubDocsN}` : ''} icon={<DocIcon />} />
+          <HubTile onClick={() => go('share')} title={t.hubShare} sub={t.hubShareSub}
+            badge={liveCodes ? `${liveCodes} ${t.hubShareN}` : ''} icon={<ShareIcon />} />
+          <HubTile onClick={() => go('appts')} title={t.appointments} sub={t.hubApptsSub}
+            badge={openAppts ? `${openAppts} ${t.hubApptsN}` : ''} icon={<CalIcon />} />
+          <HubTile onClick={() => go('family')} title={t.family} sub={t.hubFamilySub}
+            badge={famCount ? `${famCount} ${t.hubFamilyN}` : ''} icon={<PeopleIcon />} />
+          <HubTile onClick={() => go('history')} title={t.history} sub={t.hubHistorySub}
+            badge={hist.length ? `${hist.length} ${t.hubHistoryN}` : ''} icon={<ListIcon />} />
+          <HubTile onClick={() => go('proof')} title={t.proofTitle} sub={t.hubProofSub}
+            icon={<ShieldIcon />} />
+          <HubTile onClick={() => go('key')} title={t.hubKey} sub={t.hubKeySub}
+            icon={<KeyIcon />} />
         </div>
-        <div className="btnrow">
-          <button onClick={addAppt} disabled={!ready || !apptTitle || !apptDue}>{t.apptAdd}</button>
-          <button onClick={loadAppts} disabled={!ready}>{t.load}</button>
-          <button onClick={downloadIcs} disabled={!ready || !appts.some(a => !a.done)}>{t.icsBtn}</button>
-        </div>
-        <p className="hint">{t.icsHint}</p>
-        {appts.filter(a => !a.done).map(a => (
-          <div key={a.id} className={`appt ${Date.parse(a.due_ts) < now ? 'appt-over' : ''}`}>
-            <div>
-              <b>{a.title}</b> — {fmtT(a.due_ts)}
-              {Date.parse(a.due_ts) < now && <span className="overdue-flag"> {t.overdue}</span>}
-            </div>
-            <button className="sm" onClick={() => doneAppt(a.id)}>{t.apptDone}</button>
+        {receipt && (
+          <div className="btnrow">
+            <button className="ghost wide" onClick={() => setReceipt(null)}>{t.nextNothing}</button>
           </div>
-        ))}
-      </div>
-
-      <div className="card">
-        <label>{t.uploadDoc}</label>
-        <p className="hint">{t.docTypeHint}</p>
-        <label>{t.docType}</label>
-        <select value={docType} onChange={e => setDocType(e.target.value)}>
-          {['bescheid', 'ladung', 'verfahrensanordnung', 'zustellung', 'karte', 'sonstiges'].map(d =>
-            <option key={d} value={d}>{t['dt_' + d]}</option>)}
-        </select>
-        <input type="file" accept="image/*,.pdf" onChange={e => e.target.files?.[0] && upload(e.target.files[0])} />
-        <div className="btnrow">
-          <button onClick={consent} disabled={!ready}>{t.shareBtn}</button>
-          <button onClick={exportCase} disabled={!ready}>{t.exportBtn}</button>
-        </div>
-        {share && <div className="secret">{t.shareCode}: <b className="mono">{share}</b><br /><QRCodeSVG value={`${location.origin}/?id=${anonId}&share=${share}`} size={90} /></div>}
-        {codes.length > 0 && (
-          <>
-            <h3>{t.myCodes}</h3>
-            {codes.map(c => (
-              <div key={c.code} className="appt">
-                <span className="mono">{c.code}</span>
-                <span className="hint">{c.revoked ? 'revoked' : `→ ${fmt(c.expires_at)}`}</span>
-                {!c.revoked && <button className="sm" onClick={() => revoke(c.code)}>{t.revoke}</button>}
-              </div>
-            ))}
-            {accesses.length > 0 && (
-              <>
-                <h3>{t.accessLog}</h3>
-                {accesses.slice(0, 10).map((a, i) => <div key={i} className="hint mono">{fmtT(a.ts)} · {a.code} · {a.action}</div>)}
-              </>
-            )}
-          </>
         )}
       </div>
-
-      <OfflineProof t={t} anonId={anonId} token={token} ready={ready} />
-      <Family t={t} anonId={anonId} token={token} ready={ready} />
-
-      {/* History is the point of the whole app, so it is open and current from
-          the moment the case opens — not behind a "Load" button. A check-in
-          the person cannot see afterwards may as well not have happened. */}
-      <div className="card" ref={histRef}>
-        <div className="hist-head">
-          <h3>{t.history}</h3>
-          <button className="sm ghost" onClick={loadHist} disabled={!anonId}>{t.refresh}</button>
-        </div>
-        {chain !== null && <p className={`hist-chain ${chain ? 'ok' : 'err'}`}>{chain ? t.chainOk : t.chainBad}</p>}
-        {hist.length > 0
-          ? <Timeline events={[...hist].reverse()} t={t} newSeq={newSeq} onDoc={openDoc} />
-          : <p className="hint">{t.histEmpty}</p>}
-        {/* Destructive, so it lives at the bottom and stays visually quiet. */}
-        <div className="btnrow hist-erase">
-          <button className="sm ghost danger-text" onClick={erase} disabled={!ready}>{t.eraseBtn}</button>
-        </div>
-      </div>
     </>
+  );
+
+  if (view === 'checkin') return (
+    <div className="card">
+      {back}
+      <h3>{t.checkinTitle}</h3>
+      <label>{t.statusL}</label>
+      <select value={status} onChange={e => setStatus(e.target.value)}>
+        {STATUSES.map(s => <option key={s} value={s}>{t['st_' + s]}</option>)}
+      </select>
+      <CenterPicker t={t} centers={centers} setCenters={setCenters} value={centerId}
+        onChange={setCenterId} useGps={useGps} pos={pos} locate={locate} anonId={anonId} token={token} />
+      <label>{t.note}</label>
+      <input value={note} onChange={e => setNote(e.target.value)} />
+      <Toggle checked={useGps} onChange={setGpsOn}
+        label={t.gpsTitle} sub={useGps ? t.gpsOn : t.gpsOff} />
+      <p className="hint gps-why">{useGps ? t.gpsWhy : t.gpsOffWarn}</p>
+      <div className="btnrow">
+        {/* One label for this action, everywhere: "Check in". The old form
+            said "Send check-in" on the button and "Saved" underneath, which
+            read like two different things happening. */}
+        <button className={`primary wide ${sending ? 'busy' : ''}`} onClick={checkin} disabled={!ready || sending}>
+          {sending ? t.checkinSending : t.checkin}
+        </button>
+      </div>
+      {msg && <p className="err">{msg}</p>}
+      <div style={{ display: 'none' }}><QRCodeSVG id="case-qr" value={localStorage.getItem('rejoin_key') ? `${location.origin}/?rejoin=${localStorage.getItem('rejoin_key')}` : `${location.origin}/?id=${anonId}`} size={140} /></div>
+    </div>
+  );
+
+  if (view === 'appts') return (
+    <div className="card">
+      {back}
+      <h3>{t.appointments}</h3>
+      <div className="row">
+        <div><input value={apptTitle} onChange={e => setApptTitle(e.target.value)} placeholder={t.apptTitlePh} /></div>
+        <div><input type="datetime-local" value={apptDue} onChange={e => setApptDue(e.target.value)} /></div>
+      </div>
+      <div className="btnrow">
+        <button onClick={addAppt} disabled={!ready || !apptTitle || !apptDue}>{t.apptAdd}</button>
+        <button onClick={downloadIcs} disabled={!ready || !appts.some(a => !a.done)}>{t.icsBtn}</button>
+        <button onClick={printSheet} disabled={!ready}>{t.printBtn}</button>
+      </div>
+      <p className="hint">{t.icsHint}</p>
+      {appts.filter(a => !a.done).map(a => (
+        <div key={a.id} className={`appt ${Date.parse(a.due_ts) < now ? 'appt-over' : ''}`}>
+          <div>
+            <b>{a.title}</b> — {fmtT(a.due_ts)}
+            {Date.parse(a.due_ts) < now && <span className="overdue-flag"> {t.overdue}</span>}
+          </div>
+          <button className="sm" onClick={() => doneAppt(a.id)}>{t.apptDone}</button>
+        </div>
+      ))}
+      {!appts.some(a => !a.done) && <p className="hint">{t.apptEmpty}</p>}
+      <div style={{ display: 'none' }}><QRCodeSVG id="case-qr" value={localStorage.getItem('rejoin_key') ? `${location.origin}/?rejoin=${localStorage.getItem('rejoin_key')}` : `${location.origin}/?id=${anonId}`} size={140} /></div>
+    </div>
+  );
+
+  if (view === 'docs') return (
+    <div className="card">
+      {back}
+      <h3>{t.hubDocs}</h3>
+      <p className="hint">{t.uploadDoc}</p>
+      <label>{t.docType}</label>
+      <select value={docType} onChange={e => setDocType(e.target.value)}>
+        {['bescheid', 'ladung', 'verfahrensanordnung', 'zustellung', 'karte', 'sonstiges'].map(d =>
+          <option key={d} value={d}>{t['dt_' + d]}</option>)}
+      </select>
+      <input type="file" accept="image/*,.pdf" onChange={e => e.target.files?.[0] && upload(e.target.files[0])} />
+      {docMsg && <p className="ok">{docMsg}</p>}
+      {msg && <p className="err">{msg}</p>}
+      <h3>{t.myDocs}</h3>
+      {hist.filter((e: any) => e.kind === 'document').length
+        ? <Timeline events={hist.filter((e: any) => e.kind === 'document').reverse()} t={t} newSeq={newSeq} onDoc={openDoc} />
+        : <p className="hint">{t.docsEmpty}</p>}
+      <div className="btnrow">
+        <button onClick={exportCase} disabled={!ready}>{t.exportBtn}</button>
+      </div>
+    </div>
+  );
+
+  if (view === 'share') return (
+    <div className="card">
+      {back}
+      <h3>{t.shareTitle}</h3>
+      <p className="hint">{t.shareIntro}</p>
+      <div className="btnrow">
+        <button className="primary wide" onClick={consent} disabled={!ready}>{t.shareBtn}</button>
+      </div>
+      {share && <div className="secret">{t.shareCode}: <b className="mono">{share}</b><br /><QRCodeSVG value={`${location.origin}/?id=${anonId}&share=${share}`} size={90} /><div className="hint">{t.shareCodeHint}</div></div>}
+      {codes.length > 0 && (
+        <>
+          <h3>{t.myCodes}</h3>
+          {codes.map(c => (
+            <div key={c.code} className="appt">
+              <span className="mono">{c.code}</span>
+              <span className="hint">{c.revoked ? t.revoked : `→ ${fmt(c.expires_at)}`}</span>
+              {!c.revoked && <button className="sm" onClick={() => revoke(c.code)}>{t.revoke}</button>}
+            </div>
+          ))}
+          {accesses.length > 0 && (
+            <>
+              <h3>{t.accessLog}</h3>
+              {accesses.slice(0, 10).map((a, i) => <div key={i} className="hint mono">{fmtT(a.ts)} · {a.code} · {a.action}</div>)}
+            </>
+          )}
+        </>
+      )}
+      {!codes.length && !share && <p className="hint">{t.codesEmpty}</p>}
+    </div>
+  );
+
+  if (view === 'family') return (
+    <>
+      <div className="card">{back}</div>
+      <Family t={t} anonId={anonId} token={token} ready={ready} onCount={setFamCount} />
+    </>
+  );
+
+  if (view === 'key') return (
+    <div className="card">
+      {back}
+      <h3>{t.hubKeyTitle}</h3>
+      <MyKey t={t} anonId={anonId} token={token} onSwitch={() => setMode('rejoin')} />
+      <div style={{ display: 'none' }}><QRCodeSVG id="case-qr" value={localStorage.getItem('rejoin_key') ? `${location.origin}/?rejoin=${localStorage.getItem('rejoin_key')}` : `${location.origin}/?id=${anonId}`} size={140} /></div>
+      <div className="btnrow">
+        <button onClick={printSheet} disabled={!ready}>{t.printBtn}</button>
+      </div>
+    </div>
+  );
+
+  if (view === 'proof') return (
+    <>
+      <div className="card">{back}</div>
+      <OfflineProof t={t} anonId={anonId} token={token} ready={ready} />
+    </>
+  );
+
+  // history
+  return (
+    <div className="card" ref={histRef}>
+      {back}
+      <div className="hist-head">
+        <h3>{t.history}</h3>
+        <button className="sm ghost" onClick={loadHist} disabled={!anonId}>{t.refresh}</button>
+      </div>
+      {chain !== null && <p className={`hist-chain ${chain ? 'ok' : 'err'}`}>{chain ? t.chainOk : t.chainBad}</p>}
+      {hist.length > 0
+        ? <Timeline events={[...hist].reverse()} t={t} newSeq={newSeq} onDoc={openDoc} />
+        : <p className="hint">{t.histEmpty}</p>}
+      <div className="btnrow">
+        <button onClick={exportCase} disabled={!ready}>{t.exportBtn}</button>
+      </div>
+      {/* Destructive, so it lives at the bottom and stays visually quiet. */}
+      <div className="btnrow hist-erase">
+        <button className="sm ghost danger-text" onClick={erase} disabled={!ready}>{t.eraseBtn}</button>
+      </div>
+    </div>
   );
 }
 
@@ -1654,7 +1901,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
 // on the other (so nobody is added in their absence), the list shows only what
 // the public table shows anyway, and "leave" is one tap with no confirmation
 // from the others — the escape hatch if a relative or smuggler turns hostile.
-function Family({ t, anonId, token, ready }: { t: Record<string, string>; anonId: string; token: string; ready: boolean }) {
+function Family({ t, anonId, token, ready, onCount }: { t: Record<string, string>; anonId: string; token: string; ready: boolean; onCount?: (n: number) => void }) {
   const [fam, setFam] = useState<any>(null);
   const [code, setCode] = useState('');
   const [entry, setEntry] = useState('');
@@ -1666,7 +1913,7 @@ function Family({ t, anonId, token, ready }: { t: Record<string, string>; anonId
   const load = async () => {
     if (!ready) return;
     const r = await fetch(`/api/family/${anonId}`, { headers: { 'X-Case-Token': token } });
-    if (r.ok) setFam(await r.json());
+    if (r.ok) { const d = await r.json(); setFam(d); onCount?.((d.members || []).length); }
   };
   useEffect(() => { load(); }, [anonId, ready]);
 

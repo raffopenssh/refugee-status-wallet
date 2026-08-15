@@ -21,9 +21,48 @@ export function platform(): Platform {
 
 export function canShareFiles(file?: File): boolean {
   const nav = navigator as Navigator & { canShare?: (d: unknown) => boolean };
-  if (!nav.share) return false;
-  if (!file) return !!nav.canShare;
-  try { return !!nav.canShare?.({ files: [file] }); } catch { return false; }
+  if (!nav.share || !nav.canShare) return false;
+  // Without a sample file we cannot ask precisely, so ask with a tiny stand-in
+  // of the type we actually send. Chrome on desktop has navigator.share but
+  // refuses files: the old check (`!!nav.canShare`) said yes there, and the
+  // button then did nothing at all when pressed.
+  const probe = file || new File([new Uint8Array(1)], 'probe.png', { type: 'image/png' });
+  try { return !!nav.canShare({ files: [probe] }); } catch { return false; }
+}
+
+// Can we share anything at all (text/URL)? Used as the fallback route when the
+// platform refuses files.
+export function canShareText(): boolean {
+  return !!(navigator as Navigator).share;
+}
+
+export async function shareText(text: string, title?: string): Promise<boolean> {
+  if (!navigator.share) return false;
+  try { await navigator.share({ text, title }); return true; }
+  catch (e) { return (e as DOMException)?.name === 'AbortError'; }
+}
+
+export type ShareResult = 'shared' | 'cancelled' | 'unsupported' | 'failed';
+
+// Share a file. The blob must already exist when this is called: navigator.share
+// requires transient user activation, and awaiting an image decode inside the
+// click handler burns it (iOS/Safari then throws NotAllowedError and the button
+// looks broken). Callers pre-build the picture; see KeepCard.
+export async function shareFile(blob: Blob, name: string, title?: string): Promise<ShareResult> {
+  const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
+  if (!canShareFiles(file)) return 'unsupported';
+  try { await navigator.share({ files: [file], title }); return 'shared'; }
+  catch (e) {
+    const n = (e as DOMException)?.name;
+    if (n === 'AbortError') return 'cancelled';
+    return 'failed';
+  }
+}
+
+// Back-compat boolean wrapper (cancel counts as success: the user decided).
+export async function shareBlob(blob: Blob, name: string, title?: string): Promise<boolean> {
+  const r = await shareFile(blob, name, title);
+  return r === 'shared' || r === 'cancelled';
 }
 
 // Plain download. Returns false when the browser refused (rare; some in-app
@@ -39,18 +78,6 @@ export function downloadBlob(blob: Blob, name: string): boolean {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
     return true;
   } catch { return false; }
-}
-
-export async function shareBlob(blob: Blob, name: string, title?: string): Promise<boolean> {
-  const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
-  if (!canShareFiles(file)) return false;
-  try { await navigator.share({ files: [file], title }); return true; }
-  catch (e) {
-    // User cancelled the sheet — that is not a failure we should paper over
-    // with a second dialog.
-    if ((e as DOMException)?.name === 'AbortError') return true;
-    return false;
-  }
 }
 
 // "Keep this file": download where downloads work (Android, desktop), share

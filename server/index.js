@@ -684,6 +684,27 @@ app.get('/api/stats', (req, res) => {
     .map(a => ({ center: a.center, type: a.type, cases: a.cases, avg_days: Math.round(a.sum / a.cases) }))
     .sort((a, b) => b.cases - a.cases);
 
+  // The three edge-case lists are the part a journalist or lawyer actually
+  // reads, and a bare ID plus one number says too little: "514 days" is a
+  // different story in a detention centre than in federal care. So every row
+  // carries the same public-safe context the public table already shows —
+  // current status, last known facility (+kind), when it was last seen and how
+  // many check-ins back it up. Never GPS, notes or documents.
+  const ctxQ = db.prepare(`
+    SELECT
+      (SELECT status FROM events e WHERE e.anon_id=? AND e.status IS NOT NULL ORDER BY seq DESC LIMIT 1) AS status,
+      (SELECT ts FROM events e WHERE e.anon_id=? ORDER BY seq DESC LIMIT 1) AS last_seen,
+      (SELECT COUNT(*) FROM events e WHERE e.anon_id=? AND kind='checkin') AS checkins,
+      (SELECT ct.name FROM events e JOIN centers ct ON ct.id=e.center_id
+         WHERE e.anon_id=? AND e.center_id IS NOT NULL ORDER BY seq DESC LIMIT 1) AS center,
+      (SELECT ct.type FROM events e JOIN centers ct ON ct.id=e.center_id
+         WHERE e.anon_id=? AND e.center_id IS NOT NULL ORDER BY seq DESC LIMIT 1) AS center_type`);
+  const ctx = rows => rows.map(r => {
+    const c = ctxQ.get(r.anon_id, r.anon_id, r.anon_id, r.anon_id, r.anon_id) || {};
+    const seen = c.last_seen ? Math.floor((Date.now() - Date.parse(c.last_seen)) / 86400000) : null;
+    return { ...r, ...c, status: c.status || 'unknown', days_since_seen: seen, trust: trust.get(r.anon_id) };
+  });
+
   // Regulation (EU) 2024/1348: first-instance asylum decision due within 6 months
   const longWaits = db.prepare(`
     SELECT anon_id, created_at,
@@ -708,8 +729,8 @@ app.get('/api/stats', (req, res) => {
     GROUP BY c.anon_id HAVING julianday('now') - julianday(MAX(e.ts)) > 30
     ORDER BY last_seen LIMIT 200`).all().filter(r => inc(r.anon_id)).slice(0, 50);
   res.json({
-    by_status: byStatus, by_center: byCenter, long_waits: longWaits,
-    detention_over_60d: detentionLong, missing_30d: stale,
+    by_status: byStatus, by_center: byCenter, long_waits: ctx(longWaits),
+    detention_over_60d: ctx(detentionLong), missing_30d: ctx(stale),
     // Transparency about the counting rule itself: readers see how many cases
     // were left out and why, instead of a single unexplained number.
     data_quality: {

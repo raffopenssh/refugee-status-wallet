@@ -356,6 +356,25 @@ tr.detail-row td { background: var(--surface-2); padding: 14px; }
 .ctag.detention { background: var(--bad-soft); color: var(--bad); }
 .ctag.reception { background: var(--warn-soft); color: var(--warn); }
 .ctag-none { font-size: 12px; }
+
+/* Edge-case lists (Centers tab): one row per case with the same public-safe
+   context as the public table. Two columns on desktop, stacked on phones. */
+.edge-why { margin: -2px 0 10px; }
+.edge-list { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
+.edge-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 9px 0; border-bottom: 1px solid var(--line);
+}
+.edge-row:last-child { border-bottom: 0; }
+.edge-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.edge-id { font-size: 13px; font-weight: 600; }
+.edge-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; flex: none; }
+.edge-metric { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.edge-sub { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .edge-row { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .edge-side { align-items: flex-start; text-align: left; }
+}
 .ctag-cell { max-width: 190px; }
 
 /* --- facility directory ("Centers") -------------------------------------
@@ -936,4 +955,87 @@ button.busy::after {
   width: 22px; height: 22px; border-radius: var(--r-full);
   background: var(--accent-soft); color: var(--accent-ink);
   font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center;
+}
+
+/* --- case home: state line + hub ---------------------------------------- */
+/* The case is one screen at a time now. Home answers "did my check-in land?"
+   above the fold, then lists everything else this case can do. Nothing here
+   depends on scrolling: on a 360px phone the state line and the first two
+   tiles are visible without moving. */
+.laststate {
+  margin-top: 14px; padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  display: flex; flex-direction: column; gap: 2px;
+  animation: rc-in 0.3s var(--ease) both;
+}
+.laststate b { font-size: 15px; letter-spacing: -0.01em; }
+.laststate > span { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.laststate .rc-facts { margin: 6px 0 2px; }
+.laststate.stale { border-inline-start-color: var(--warn); background: var(--warn-soft); }
+.laststate.stale .stale-note { color: var(--warn); margin-top: 4px; }
+.laststate.none { border-inline-start-color: var(--faint); }
+.laststate.none b { color: var(--fg-soft); }
+
+.hub { display: grid; gap: 8px; margin-top: 4px; }
+.hubtile {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 12px 12px; min-height: 60px;
+  text-align: start; font: inherit; color: var(--fg);
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-md); box-shadow: none;
+  transition: transform 0.14s var(--ease), box-shadow 0.18s var(--ease),
+              border-color 0.18s var(--ease), background 0.18s var(--ease);
+}
+.hubtile:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); box-shadow: var(--sh-1); }
+.hubtile:active { transform: scale(0.988); background: var(--surface-2); }
+.hub-ic {
+  flex: none; display: grid; place-items: center;
+  width: 38px; height: 38px; border-radius: var(--r-full);
+  background: var(--accent-soft); color: var(--accent-ink);
+  transition: transform 0.18s var(--ease);
+}
+.hubtile:hover .hub-ic { transform: translateY(-1px) scale(1.04); }
+.hub-txt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hub-t { display: flex; align-items: center; gap: 7px; font-weight: 620; font-size: 14.5px; letter-spacing: -0.01em; }
+.hub-n { background: var(--accent-soft); color: var(--accent-ink); font-variant-numeric: tabular-nums; }
+.hub-s {
+  font-size: 12.5px; color: var(--muted); line-height: 1.4;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.hub-go { flex: none; color: var(--faint); line-height: 0; transition: transform 0.18s var(--ease); }
+.hubtile:hover .hub-go { transform: translateX(2px); color: var(--accent); }
+[dir="rtl"] .hub-go { transform: scaleX(-1); }
+[dir="rtl"] .hubtile:hover .hub-go { transform: scaleX(-1) translateX(2px); }
+
+/* Leaving a sub-screen must be one obvious tap in the same place every time. */
+.backbtn {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin-bottom: 10px; padding-inline: 10px 12px;
+  color: var(--fg-soft);
+}
+.backbtn svg { flex: none; }
+[dir="rtl"] .backbtn svg { transform: scaleX(-1); }
+
+/* Sub-screens slide in a little, so a tap reads as "a page changed" rather
+   than "the page redrew" — the exact feedback that was missing on Android. */
+.card { animation: view-in 0.22s var(--ease) both; }
+@keyframes view-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (min-width: 640px) {
+  .hub { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 380px) {
+  .hubtile { padding: 10px; gap: 10px; }
+  .hub-ic { width: 34px; height: 34px; }
+  .hub-s { -webkit-line-clamp: 2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .laststate, .card { animation: none; }
+  .hubtile, .hub-ic, .hub-go { transition: none; }
 }

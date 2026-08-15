@@ -33,6 +33,12 @@ type Keys =
   | 'proofTitle' | 'proofHint' | 'proofBtn' | 'proofIssued' | 'proofNone'
   | 'proofCheckTitle' | 'proofCheckHint' | 'proofPaste' | 'proofValid' | 'proofInvalid' | 'proofVerifiedOffline'
   | 'staffKey' | 'staffKeyHint' | 'staffKeyMissing'
+  | 'entryNew' | 'entryHave' | 'newCaseHint' | 'createBtn' | 'pinPick' | 'pinSuggest'
+  | 'keepSafeTitle' | 'keepStep1' | 'keepStep2' | 'keepStep3' | 'savedBtn' | 'notSavedWarn'
+  | 'saveNow' | 'downloadQr' | 'accessTitle' | 'accessHint' | 'changePin' | 'pinChanged'
+  | 'pinNew' | 'newLinkBtn' | 'newLinkConfirm' | 'newLinkDone' | 'showKey' | 'hide'
+  | 'startHintTitle' | 'startHintBody' | 'continueCase' | 'scanFirst' | 'lostTitle' | 'lostBody'
+  | 'notNow' | 'pinSame' | 'onePlace'
 
 const en: Record<Keys, string> = {
   title: 'refugeestatus.eu', tagline: 'Anonymous, tamper-evident tracking of refugee whereabouts. Nobody sees your details without your permission.',
@@ -108,6 +114,29 @@ const en: Record<Keys, string> = {
   proofVerifiedOffline: 'verified on this device (works offline)',
   staffKey: 'Staff key', staffKeyHint: 'Batches require a staff key (ask your organisation admin). It is kept only on this device.',
   staffKeyMissing: 'Staff key required.',
+  entryNew: 'I am new here', entryHave: 'I already have a case',
+  newCaseHint: 'No name, no papers, free. You choose a 6-digit PIN now — that is all it takes.',
+  createBtn: 'Create my case', pinPick: 'Choose a 6-digit PIN you will remember',
+  pinSuggest: 'Suggest a PIN for me',
+  keepSafeTitle: 'This is your key. Keep it.',
+  keepStep1: '1. Take a screenshot or photo of this QR code now — or print it.',
+  keepStep2: '2. Remember your PIN. Do not write it next to the QR code.',
+  keepStep3: '3. QR code (or link) + PIN opens your case on any phone, anywhere.',
+  savedBtn: 'I saved it — open my case', notSavedWarn: 'You have not saved your QR code yet. Without it you cannot open this case on another phone.',
+  saveNow: 'Save it now', downloadQr: 'Save QR as image',
+  accessTitle: 'My key: QR code and PIN', accessHint: 'Lost your phone? This QR code plus your PIN restores your case anywhere.',
+  changePin: 'Change my PIN', pinChanged: 'PIN changed. Your QR code and link stay the same.',
+  pinNew: 'New 6-digit PIN', pinSame: 'Your QR code and link do not change.',
+  newLinkBtn: 'Replace my QR code and link', newLinkConfirm: 'This creates a NEW QR code and link. The old QR code, screenshot or sticker stops working. Continue?',
+  newLinkDone: 'New QR code and link created. Save the new one now — the old one no longer works.',
+  showKey: 'Show my QR code and PIN options', hide: 'Hide',
+  startHintTitle: 'Are you a refugee, or helping one?',
+  startHintBody: 'Open “My case”: create a free anonymous ID in one step, or come back to an existing case with your QR code and PIN. Keep a photo of your QR code — it is the only way back in.',
+  continueCase: 'Continue my case', notNow: 'Not now',
+  scanFirst: 'Scan your QR code, upload a photo of it, or paste your link. Then your PIN.',
+  lostTitle: 'Lost your QR code or PIN?',
+  lostBody: 'If you still have the QR code, only the PIN is missing — ask staff or an NGO to give you a new sticker and start a new case. Your old record stays anonymous and untouched.',
+  onePlace: 'Everything in one place: check in, appointments, documents, your key.',
 };
 
 const de: Record<Keys, string> = {
@@ -186,6 +215,36 @@ const de: Record<Keys, string> = {
   staffKey: 'Mitarbeiter-Schlüssel', staffKeyHint: 'Stapel erfordern einen Mitarbeiter-Schlüssel (bei der Organisations-Verwaltung erfragen). Er bleibt nur auf diesem Gerät.',
   staffKeyMissing: 'Mitarbeiter-Schlüssel erforderlich.',
 };
+
+const deExtra: Partial<Record<Keys, string>> = {
+  entryNew: 'Ich bin neu hier', entryHave: 'Ich habe schon einen Fall',
+  newCaseHint: 'Kein Name, keine Papiere, kostenlos. Du wählst jetzt eine 6-stellige PIN — mehr braucht es nicht.',
+  createBtn: 'Meinen Fall anlegen', pinPick: 'Wähle eine 6-stellige PIN, die du dir merken kannst',
+  pinSuggest: 'PIN vorschlagen',
+  keepSafeTitle: 'Das ist dein Schlüssel. Gut aufbewahren.',
+  keepStep1: '1. Mach jetzt einen Screenshot oder ein Foto von diesem QR-Code — oder drucke ihn aus.',
+  keepStep2: '2. Merke dir deine PIN. Schreibe sie nicht neben den QR-Code.',
+  keepStep3: '3. QR-Code (oder Link) + PIN öffnet deinen Fall auf jedem Handy.',
+  savedBtn: 'Gespeichert — Fall öffnen',
+  notSavedWarn: 'Du hast deinen QR-Code noch nicht gespeichert. Ohne ihn kommst du auf einem anderen Handy nicht mehr hinein.',
+  saveNow: 'Jetzt speichern', downloadQr: 'QR als Bild speichern',
+  accessTitle: 'Mein Schlüssel: QR-Code und PIN',
+  accessHint: 'Handy verloren? Dieser QR-Code plus deine PIN stellt deinen Fall überall wieder her.',
+  changePin: 'PIN ändern', pinChanged: 'PIN geändert. QR-Code und Link bleiben gleich.',
+  pinNew: 'Neue 6-stellige PIN', pinSame: 'Dein QR-Code und Link ändern sich nicht.',
+  newLinkBtn: 'QR-Code und Link ersetzen',
+  newLinkConfirm: 'Damit entsteht ein NEUER QR-Code und Link. Der alte QR-Code, Screenshot oder Aufkleber funktioniert dann nicht mehr. Fortfahren?',
+  newLinkDone: 'Neuer QR-Code und Link erstellt. Jetzt den neuen speichern — der alte gilt nicht mehr.',
+  showKey: 'QR-Code und PIN-Optionen anzeigen', hide: 'Ausblenden',
+  startHintTitle: 'Bist du geflüchtet oder hilfst du jemandem?',
+  startHintBody: 'Öffne „Mein Fall“: in einem Schritt eine kostenlose anonyme ID anlegen — oder mit QR-Code und PIN zurück in einen bestehenden Fall. Bewahre ein Foto deines QR-Codes auf, es ist der einzige Weg zurück.',
+  continueCase: 'Meinen Fall fortsetzen', notNow: 'Später',
+  scanFirst: 'QR-Code scannen, Foto davon hochladen oder Link einfügen. Danach die PIN.',
+  lostTitle: 'QR-Code oder PIN verloren?',
+  lostBody: 'Hast du den QR-Code noch, fehlt nur die PIN — bitte Mitarbeitende oder eine NGO um einen neuen Aufkleber und starte einen neuen Fall. Dein alter Eintrag bleibt anonym und unverändert.',
+  onePlace: 'Alles an einem Ort: Check-in, Termine, Dokumente, dein Schlüssel.',
+};
+Object.assign(de, deExtra);
 
 const ar: Record<Keys, string> = {
   ...en,
@@ -307,16 +366,118 @@ const ps: Record<Keys, string> = { ...en,
   registerBtn: 'زما نامعلوم پیژند جوړ کړه', checkin: 'حاضري', send: 'ولیږه', load: 'بار کړه',
   st_free: 'آزاد', st_detention: 'توقیف', st_deported: 'ایستول شوی', st_unknown: 'نامعلوم' };
 
+const arExtra: Partial<Record<Keys, string>> = {
+  entryNew: 'أنا جديد هنا', entryHave: 'لدي ملف بالفعل',
+  newCaseHint: 'بدون اسم، بدون أوراق، مجاناً. اختر الآن رمزاً سرياً من 6 أرقام — هذا كل شيء.',
+  createBtn: 'إنشاء ملفي', pinPick: 'اختر رمزاً سرياً من 6 أرقام تتذكره',
+  pinSuggest: 'اقترح لي رمزاً سرياً',
+  keepSafeTitle: 'هذا هو مفتاحك. احتفظ به.',
+  keepStep1: '1. التقط صورة للشاشة أو صورة لرمز QR الآن — أو اطبعه.',
+  keepStep2: '2. تذكّر رمزك السري. لا تكتبه بجانب رمز QR.',
+  keepStep3: '3. رمز QR (أو الرابط) + الرمز السري يفتحان ملفك على أي هاتف وفي أي مكان.',
+  savedBtn: 'حفظته — افتح ملفي', notSavedWarn: 'لم تحفظ رمز QR بعد. بدونه لا يمكنك فتح هذا الملف على هاتف آخر.',
+  saveNow: 'احفظه الآن', downloadQr: 'حفظ رمز QR كصورة',
+  accessTitle: 'مفتاحي: رمز QR والرمز السري', accessHint: 'فقدت هاتفك؟ رمز QR مع رمزك السري يستعيد ملفك في أي مكان.',
+  changePin: 'تغيير رمزي السري', pinChanged: 'تم تغيير الرمز السري. رمز QR والرابط يبقيان كما هما.',
+  pinNew: 'رمز سري جديد من 6 أرقام', pinSame: 'رمز QR والرابط لا يتغيران.',
+  newLinkBtn: 'استبدال رمز QR والرابط', newLinkConfirm: 'سيؤدي هذا إلى إنشاء رمز QR ورابط جديدين. رمز QR القديم أو صورته أو الملصق لن يعمل بعد ذلك. هل تريد المتابعة؟',
+  newLinkDone: 'تم إنشاء رمز QR ورابط جديدين. احفظ الجديد الآن — القديم لم يعد يعمل.',
+  showKey: 'إظهار رمز QR وخيارات الرمز السري', hide: 'إخفاء',
+  startHintTitle: 'هل أنت لاجئ، أو تساعد لاجئاً؟',
+  startHintBody: 'افتح «ملفي»: أنشئ هوية مجهولة مجانية بخطوة واحدة، أو ارجع إلى ملف موجود برمز QR والرمز السري. احتفظ بصورة لرمز QR — فهو الطريق الوحيد للعودة.',
+  continueCase: 'متابعة ملفي', notNow: 'ليس الآن',
+  scanFirst: 'امسح رمز QR، أو ارفع صورة له، أو الصق رابطك. ثم أدخل رمزك السري.',
+  lostTitle: 'فقدت رمز QR أو الرمز السري؟',
+  lostBody: 'إذا كان رمز QR لا يزال لديك، فالناقص هو الرمز السري فقط — اطلب من الموظفين أو من منظمة إنسانية ملصقاً جديداً وابدأ ملفاً جديداً. يبقى ملفك القديم مجهولاً ودون تغيير.',
+  onePlace: 'كل شيء في مكان واحد: تسجيل الحضور، المواعيد، المستندات، مفتاحك.',
+};
+const faExtra: Partial<Record<Keys, string>> = {
+  entryNew: 'من تازه‌وارد هستم', entryHave: 'من از قبل پرونده دارم',
+  newCaseHint: 'بدون نام، بدون مدرک، رایگان. همین حالا یک رمز ۶ رقمی انتخاب کنید — همین کافی است.',
+  createBtn: 'ساختن پرونده من', pinPick: 'یک رمز ۶ رقمی انتخاب کنید که به یاد بسپارید',
+  pinSuggest: 'یک رمز برایم پیشنهاد بده',
+  keepSafeTitle: 'این کلید شماست. آن را نگه دارید.',
+  keepStep1: '1. همین حالا از این کد QR اسکرین‌شات یا عکس بگیرید — یا آن را چاپ کنید.',
+  keepStep2: '2. رمز خود را به خاطر بسپارید. آن را کنار کد QR ننویسید.',
+  keepStep3: '3. کد QR (یا لینک) + رمز، پرونده شما را روی هر گوشی و در هر جا باز می‌کند.',
+  savedBtn: 'ذخیره کردم — پرونده‌ام را باز کن', notSavedWarn: 'هنوز کد QR خود را ذخیره نکرده‌اید. بدون آن نمی‌توانید این پرونده را روی گوشی دیگری باز کنید.',
+  saveNow: 'همین حالا ذخیره کن', downloadQr: 'ذخیره کد QR به صورت عکس',
+  accessTitle: 'کلید من: کد QR و رمز', accessHint: 'گوشی‌تان را گم کرده‌اید؟ این کد QR به همراه رمز شما پرونده را در هر جا برمی‌گرداند.',
+  changePin: 'تغییر رمز من', pinChanged: 'رمز تغییر کرد. کد QR و لینک شما همان می‌ماند.',
+  pinNew: 'رمز ۶ رقمی جدید', pinSame: 'کد QR و لینک شما تغییر نمی‌کند.',
+  newLinkBtn: 'جایگزینی کد QR و لینک من', newLinkConfirm: 'این کار یک کد QR و لینک جدید می‌سازد. کد QR قدیمی، عکس یا برچسب آن دیگر کار نمی‌کند. ادامه می‌دهید؟',
+  newLinkDone: 'کد QR و لینک جدید ساخته شد. همین حالا مورد جدید را ذخیره کنید — قدیمی دیگر کار نمی‌کند.',
+  showKey: 'نمایش کد QR و گزینه‌های رمز', hide: 'پنهان کردن',
+  startHintTitle: 'شما پناهجو هستید یا به کسی کمک می‌کنید؟',
+  startHintBody: '«پرونده من» را باز کنید: در یک مرحله یک شناسه ناشناس و رایگان بسازید، یا با کد QR و رمز خود به پرونده موجود برگردید. عکس کد QR را نگه دارید — تنها راه بازگشت همین است.',
+  continueCase: 'ادامه پرونده من', notNow: 'الان نه',
+  scanFirst: 'کد QR خود را اسکن کنید، عکس آن را بارگذاری کنید، یا لینک خود را بچسبانید. سپس رمز خود را وارد کنید.',
+  lostTitle: 'کد QR یا رمز خود را گم کرده‌اید؟',
+  lostBody: 'اگر کد QR را دارید، فقط رمز کم است — از کارکنان یا یک سازمان کمک‌رسان بخواهید برچسب تازه‌ای بدهند و پرونده جدیدی شروع کنید. پرونده قدیمی شما ناشناس و دست‌نخورده می‌ماند.',
+  onePlace: 'همه چیز در یک جا: ثبت حضور، قرارها، مدارک، کلید شما.',
+};
+const frExtra: Partial<Record<Keys, string>> = {
+  entryNew: 'Je suis nouveau ici', entryHave: 'J’ai déjà un dossier',
+  newCaseHint: 'Sans nom, sans papiers, gratuit. Vous choisissez maintenant un code à 6 chiffres — c’est tout.',
+  createBtn: 'Créer mon dossier', pinPick: 'Choisissez un code à 6 chiffres dont vous vous souviendrez',
+  pinSuggest: 'Proposez-moi un code',
+  keepSafeTitle: 'C’est votre clé. Gardez-la.',
+  keepStep1: '1. Faites maintenant une capture d’écran ou une photo de ce QR code — ou imprimez-le.',
+  keepStep2: '2. Retenez votre code. Ne l’écrivez pas à côté du QR code.',
+  keepStep3: '3. QR code (ou lien) + code ouvre votre dossier sur n’importe quel téléphone, partout.',
+  savedBtn: 'C’est enregistré — ouvrir mon dossier', notSavedWarn: 'Vous n’avez pas encore enregistré votre QR code. Sans lui, vous ne pouvez pas ouvrir ce dossier sur un autre téléphone.',
+  saveNow: 'Enregistrer maintenant', downloadQr: 'Enregistrer le QR comme image',
+  accessTitle: 'Ma clé : QR code et code', accessHint: 'Téléphone perdu ? Ce QR code avec votre code restaure votre dossier partout.',
+  changePin: 'Changer mon code', pinChanged: 'Code changé. Votre QR code et votre lien restent les mêmes.',
+  pinNew: 'Nouveau code à 6 chiffres', pinSame: 'Votre QR code et votre lien ne changent pas.',
+  newLinkBtn: 'Remplacer mon QR code et mon lien', newLinkConfirm: 'Cela crée un NOUVEAU QR code et un nouveau lien. L’ancien QR code, la capture d’écran ou l’autocollant cesse de fonctionner. Continuer ?',
+  newLinkDone: 'Nouveau QR code et nouveau lien créés. Enregistrez le nouveau maintenant — l’ancien ne fonctionne plus.',
+  showKey: 'Afficher mon QR code et les options du code', hide: 'Masquer',
+  startHintTitle: 'Êtes-vous réfugié, ou aidez-vous quelqu’un ?',
+  startHintBody: 'Ouvrez « Mon dossier » : créez un identifiant anonyme et gratuit en une étape, ou revenez à un dossier existant avec votre QR code et votre code. Gardez une photo de votre QR code — c’est le seul moyen de revenir.',
+  continueCase: 'Continuer mon dossier', notNow: 'Pas maintenant',
+  scanFirst: 'Scannez votre QR code, chargez une photo, ou collez votre lien. Ensuite votre code.',
+  lostTitle: 'QR code ou code perdu ?',
+  lostBody: 'Si vous avez encore le QR code, il ne manque que le code — demandez au personnel ou à une ONG un nouvel autocollant et ouvrez un nouveau dossier. Votre ancien dossier reste anonyme et intact.',
+  onePlace: 'Tout au même endroit : enregistrement, rendez-vous, documents, votre clé.',
+};
+const ukExtra: Partial<Record<Keys, string>> = {
+  entryNew: 'Я тут уперше', entryHave: 'У мене вже є справа',
+  newCaseHint: 'Без імені, без документів, безкоштовно. Ви зараз обираєте 6-значний PIN — це все.',
+  createBtn: 'Створити мою справу', pinPick: 'Оберіть 6-значний PIN, який запам’ятаєте',
+  pinSuggest: 'Запропонуйте мені PIN',
+  keepSafeTitle: 'Це ваш ключ. Збережіть його.',
+  keepStep1: '1. Зробіть зараз знімок екрана або фото цього QR-коду — або роздрукуйте його.',
+  keepStep2: '2. Запам’ятайте свій PIN. Не пишіть його поруч із QR-кодом.',
+  keepStep3: '3. QR-код (або посилання) + PIN відкриють вашу справу на будь-якому телефоні, будь-де.',
+  savedBtn: 'Я зберіг — відкрити мою справу', notSavedWarn: 'Ви ще не зберегли свій QR-код. Без нього ви не зможете відкрити цю справу на іншому телефоні.',
+  saveNow: 'Зберегти зараз', downloadQr: 'Зберегти QR як зображення',
+  accessTitle: 'Мій ключ: QR-код і PIN', accessHint: 'Загубили телефон? Цей QR-код разом із PIN відновить вашу справу будь-де.',
+  changePin: 'Змінити мій PIN', pinChanged: 'PIN змінено. Ваш QR-код і посилання лишаються ті самі.',
+  pinNew: 'Новий 6-значний PIN', pinSame: 'Ваш QR-код і посилання не змінюються.',
+  newLinkBtn: 'Замінити мій QR-код і посилання', newLinkConfirm: 'Це створить НОВИЙ QR-код і посилання. Старий QR-код, знімок екрана чи наліпка більше не працюватимуть. Продовжити?',
+  newLinkDone: 'Новий QR-код і посилання створено. Збережіть новий зараз — старий більше не працює.',
+  showKey: 'Показати мій QR-код і налаштування PIN', hide: 'Сховати',
+  startHintTitle: 'Ви біженець чи допомагаєте комусь?',
+  startHintBody: 'Відкрийте «Моя справа»: створіть безкоштовний анонімний ID за один крок або поверніться до наявної справи за QR-кодом і PIN. Зберігайте фото свого QR-коду — це єдиний шлях назад.',
+  continueCase: 'Продовжити мою справу', notNow: 'Не зараз',
+  scanFirst: 'Скануйте свій QR-код, завантажте його фото або вставте посилання. Потім введіть PIN.',
+  lostTitle: 'Загубили QR-код або PIN?',
+  lostBody: 'Якщо QR-код у вас є, бракує лише PIN — попросіть працівників або організацію дати нову наліпку і почніть нову справу. Ваш старий запис лишається анонімним і недоторканим.',
+  onePlace: 'Усе в одному місці: реєстрація, зустрічі, документи, ваш ключ.',
+};
+Object.assign(ar, arExtra); Object.assign(fa, faExtra); Object.assign(fr, frExtra); Object.assign(uk, ukExtra);
+
 export const T: Record<Lang, Record<Keys, string>> = { en, de, ar, fa, so, ps, fr, uk };
 
-// 5-sentence mission statement, shown below the public table, rotating through all languages.
+// Short 5-sentence mission statement in plain language, shown below the public table, rotating through all languages.
 export const WHY: Record<Lang, string> = {
-  en: 'Every year, thousands of people wait in reception and detention centers across Europe with no independent record of where they are or for how long. This app gives every refugee a free anonymous ID and a tamper-evident history of their own journey — nobody sees names, documents, or locations without the person’s explicit consent. NGOs and lawyers can spot the worst cases and act with the person’s permission. Governments benefit too: anonymous statistics reveal overloaded centers, long waits, and lost contacts early, a verifiable record settles disputes fairly, and appointment reminders mean fewer missed hearings. What is recorded here cannot be silently changed — by anyone, on any side.',
-  de: 'Jedes Jahr warten tausende Menschen in Aufnahme- und Anhaltezentren in Europa, ohne dass unabhängig festgehalten wird, wo sie sind und wie lange. Diese App gibt jedem Geflüchteten eine kostenlose anonyme ID und eine manipulationssichere Geschichte des eigenen Weges — niemand sieht Namen, Dokumente oder Orte ohne ausdrückliche Zustimmung. NGOs und Anwälte können die schlimmsten Fälle erkennen und mit Erlaubnis handeln. Auch Behörden profitieren: Anonyme Statistiken zeigen überlastete Zentren, lange Wartezeiten und Kontaktabbrüche früh, ein prüfbarer Verlauf klärt Streitfälle fair, und Terminerinnerungen bedeuten weniger versäumte Anhörungen. Was hier festgehalten ist, kann niemand still ändern — auf keiner Seite.',
-  ar: 'كل عام، ينتظر آلاف الأشخاص في مراكز الاستقبال والاحتجاز في أوروبا دون أي سجل مستقل لمكانهم أو مدة انتظارهم. يمنح هذا التطبيق كل لاجئ هوية مجهولة مجانية وسجلاً مضاداً للتلاعب لرحلته — لا أحد يرى الأسماء أو المستندات أو المواقع دون موافقة صريحة. تستطيع المنظمات والمحامون رصد أسوأ الحالات والتصرف بإذن الشخص. وتستفيد الحكومات أيضاً: إحصاءات مجهولة تكشف مبكراً المراكز المكتظة وفترات الانتظار الطويلة وانقطاع التواصل، وسجل قابل للتحقق يحسم النزاعات بإنصاف، وتذكيرات المواعيد تعني جلسات فائتة أقل. ما يُسجل هنا لا يمكن لأحد تغييره بصمت — من أي طرف كان.',
-  fa: 'هر سال هزاران نفر در مراکز پذیرش و بازداشت در اروپا منتظر می‌مانند، بدون هیچ سابقه مستقلی از اینکه کجا هستند و چقدر طول می‌کشد. این برنامه به هر پناهجو یک شناسه ناشناس رایگان و تاریخچه‌ای غیرقابل دستکاری می‌دهد — هیچ‌کس بدون رضایت صریح نام‌ها، مدارک یا مکان‌ها را نمی‌بیند. سازمان‌ها و وکلا می‌توانند بدترین موارد را ببینند و با اجازه فرد اقدام کنند. دولت‌ها هم سود می‌برند: آمار ناشناس مراکز پرازدحام، انتظارهای طولانی و قطع تماس‌ها را زود نشان می‌دهد، سابقه قابل راستی‌آزمایی اختلافات را منصفانه حل می‌کند و یادآوری وقت‌ها یعنی جلسات ازدست‌رفته کمتر. آنچه اینجا ثبت می‌شود را هیچ‌کس نمی‌تواند بی‌صدا تغییر دهد — از هیچ طرفی.',
-  so: 'Sannad kasta, kumanaan qof ayaa ku suga xarumaha soo-dhaweynta iyo xabsiga ee Yurub iyagoo aan lahayn diiwaan madax-bannaan oo muujinaya halka ay joogaan iyo inta ay sugayeen. Barnaamijkan wuxuu qof kasta oo qaxooti ah siinayaa aqoonsi qarsoon oo bilaash ah iyo taariikh aan la beddeli karin oo safarkiisa ah. Qofna ma arki karo magacyada, dukumentiyada, ama goobaha iyada oo aan qaxootigu si cad u oggolaan. Ururada iyo qareennadu waxay arki karaan kiisaska ugu xun — dadka muddo aad u dheer la hayay ama la waayay — waxayna ku dhaqmi karaan oggolaanshaha qofka. Waxa halkan lagu qoro qofna si aamusan uma beddeli karo.',
-  ps: 'هر کال زرګونه خلک د اروپا په منلو او توقیف مرکزونو کې انتظار کوي، پرته له دې چې کوم خپلواک ستونزې ریکارډ ولري چې دوی چېرته دي او څومره وخت. دا اپ هر کډوال ته وړیا نامعلوم پیژند او د هغه د سفر نه بدلېدونکې تاریخچه ورکوي. هیڅوک نشي کولی د کډوال له څرګندې رضا پرته نومونه، اسناد یا ځایونه وګوري. موسسې او وکیلان کولی تر ټولو بد حالتونه وټاکي — هغه کسان چې ډېر اوږد ساتل شوي یا ورک شوي — او د هغه په اجازه ګام پورته کړي. څه چې دلته ثبت کیږي هیڅوک یې په پټه نشي بدلولای.',
-  fr: 'Chaque année, des milliers de personnes attendent dans des centres d’accueil et de rétention en Europe sans aucun registre indépendant de l’endroit où elles se trouvent ni de la durée. Cette application donne à chaque réfugié un identifiant anonyme gratuit et un historique inviolable de son propre parcours. Personne ne peut voir les noms, documents ou lieux sans le consentement explicite du réfugié. Les ONG et les avocats peuvent repérer les pires cas — personnes retenues bien trop longtemps ou disparues — et agir avec la permission de la personne. Ce qui est enregistré ici ne peut être modifié en silence, par personne.',
-  uk: 'Щороку тисячі людей чекають у центрах прийому та затримання по всій Європі без жодного незалежного запису про те, де вони і як довго. Цей застосунок дає кожному біженцю безкоштовний анонімний ID та захищену від підробки історію власного шляху. Ніхто не бачить імен, документів чи місць без явної згоди біженця. НГО та юристи можуть помітити найгірші випадки — людей, яких тримають занадто довго або які зникли — і діяти з дозволу людини. Те, що записано тут, ніхто не може непомітно змінити.',
+  en: 'Every year, many people wait a long time in reception and detention centers in Europe. Nobody keeps an independent record of where they are or how long they wait. This app gives you a free anonymous ID and a safe history of your own journey. Nobody sees your name, papers or place unless you allow it. What is written here cannot be changed in secret — by anyone.',
+  de: 'Jedes Jahr warten viele Menschen lange in Aufnahmelagern und Abschiebezentren in Europa. Niemand hält unabhängig fest, wo sie sind oder wie lange sie warten. Diese App gibt dir eine kostenlose anonyme Nummer und einen sicheren Verlauf deines eigenen Weges. Niemand sieht deinen Namen, deine Papiere oder deinen Ort, außer du erlaubst es. Was hier steht, kann niemand heimlich ändern — wirklich niemand.',
+  ar: 'كل سنة، ينتظر كثير من الناس وقتًا طويلًا في مراكز الاستقبال والاحتجاز في أوروبا. لا أحد يحتفظ بسجل مستقل عن مكان وجودهم أو مدة انتظارهم. هذا التطبيق يعطيك رقمًا مجهولًا مجانيًا وسجلًا آمنًا لرحلتك أنت. لا أحد يرى اسمك أو أوراقك أو مكانك إلا إذا سمحت بذلك. ما يُكتب هنا لا يمكن تغييره في السر — من أي شخص كان.',
+  fa: 'هر سال، مردم زیادی مدت طولانی در مراکز پذیرش و بازداشت در اروپا منتظر می‌مانند. هیچ‌کس به‌طور مستقل ثبت نمی‌کند که آن‌ها کجا هستند یا چقدر منتظر می‌مانند. این اپلیکیشن به شما یک شناسه رایگان و بی‌نام و یک تاریخچه امن از سفر خودتان می‌دهد. هیچ‌کس نام، اسناد یا محل شما را نمی‌بیند، مگر اینکه خودتان اجازه بدهید. آنچه اینجا نوشته می‌شود، به‌صورت پنهانی تغییر داده نمی‌شود — توسط هیچ‌کس.',
+  so: 'Sannad walba, dad badan ayaa waqti dheer ku sugaya xarumaha soo dhaweynta iyo xabsiyada Yurub. Cidna ma hayso diiwaan madax banaan oo sheegaya halka ay joogaan ama inta ay sugayeen. Barnaamijkan wuxuu ku siinayaa aqoonsi bilaash ah oo magacaaga aan lagu ogaan, iyo taariikh ammaan ah oo safarkaaga ku saabsan. Cidna ma arki karto magacaaga, waraaqahaaga ama meesha aad joogto ilaa aad ogolaato. Waxa halkan lagu qoray si qarsoodi ah looma beddeli karo — qofna ma beddeli karo.',
+  ps: 'هر کال، ډېر خلک په اروپا کې د استقبال او بندي‌ځایونو په مرکزونو کې اوږده موده انتظار باسي. هیڅوک په خپلواکه توګه دا نه ثبتوي چې دوی چېرته دي یا څومره موده انتظار باسي. دا اپ تاسو ته یو وړیا او بې‌نومه پېژندنمبر او ستاسو د خپل سفر خوندي تاریخچه درکوي. هیڅوک ستاسو نوم، اسناد یا ځای نه ویني، مګر دا چې تاسو یې اجازه ورکړئ. څه چې دلته لیکل شوي، په پټه نشي بدلېدلی — د هیچا لخوا.',
+  fr: 'Chaque année, beaucoup de gens attendent longtemps dans les centres d\'accueil et de rétention en Europe. Personne ne note de façon indépendante où ils sont ni combien de temps ils attendent. Cette application vous donne un numéro anonyme gratuit et un historique sûr de votre propre parcours. Personne ne voit votre nom, vos papiers ou votre lieu, sauf si vous le permettez. Ce qui est écrit ici ne peut pas être changé en secret — par personne.',
+  uk: 'Щороку багато людей довго чекають у центрах прийому та тримання в Європі. Ніхто окремо не веде запис, де вони є і скільки чекають. Цей застосунок дає вам безкоштовний анонімний номер і безпечну історію вашого власного шляху. Ніхто не бачить ваше ім\'я, документи чи місце, поки ви не дозволите. Те, що тут записано, не можна змінити потай — нікому.',
 };

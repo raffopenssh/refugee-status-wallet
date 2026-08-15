@@ -84,24 +84,48 @@ app.get('/api/public', (_req, res) => {
          WHERE e.anon_id=c.anon_id AND e.center_id IS NOT NULL ORDER BY seq DESC LIMIT 1) AS center_type
     FROM cases c ORDER BY c.created_at DESC LIMIT 500`).all();
   const now = Date.now();
-  res.json(rows.map(r => ({ ...r, days_in_system: Math.floor((now - Date.parse(r.created_at)) / 864e5) })));
+  const acts = db.prepare(`SELECT anon_id, ts FROM events WHERE kind IN ('checkin','registered') ORDER BY ts`).all();
+  const byId = {};
+  for (const a of acts) (byId[a.anon_id] ||= []).push(a.ts);
+  res.json(rows.map(r => ({
+    ...r,
+    days_in_system: Math.floor((now - Date.parse(r.created_at)) / 864e5),
+    activity: byId[r.anon_id] || [],
+  })));
+});
+
+// --- Public per-case timeline: no GPS, notes, or documents ---
+app.get('/api/public/:anonId', (req, res) => {
+  const events = db.prepare(`
+    SELECT e.ts, e.kind, e.status, ct.name AS center
+    FROM events e LEFT JOIN centers ct ON ct.id=e.center_id
+    WHERE e.anon_id=? ORDER BY e.seq`).all(req.params.anonId);
+  if (!events.length) return res.status(404).json({ error: 'unknown id' });
+  res.json({ anon_id: req.params.anonId, events });
 });
 
 app.get('/api/centers', (_req, res) => {
   res.json(db.prepare('SELECT * FROM centers ORDER BY country, type, name').all());
 });
 
+function consentAccess(req, anonId, action) {
+  const code = req.headers['x-share-code'] || req.query.share;
+  if (!code) return null;
+  const c = db.prepare(`SELECT anon_id, code FROM consents WHERE code=? AND anon_id=? AND revoked=0
+    AND expires_at > ?`).get(String(code), anonId, new Date().toISOString());
+  if (!c) return null;
+  db.prepare('INSERT INTO access_log (anon_id, code, ts, action) VALUES (?,?,?,?)')
+    .run(c.anon_id, c.code, new Date().toISOString(), action);
+  return c.anon_id;
+}
+
 // --- Full case history: owner token OR valid consent share code ---
 app.get('/api/case/:anonId', (req, res) => {
   let anon_id = auth(req);
   let via = 'owner';
   if (!anon_id) {
-    const code = req.headers['x-share-code'] || req.query.share;
-    if (code) {
-      const c = db.prepare(`SELECT anon_id FROM consents WHERE code=? AND anon_id=? AND revoked=0
-        AND expires_at > ?`).get(String(code), req.params.anonId, new Date().toISOString());
-      if (c) { anon_id = c.anon_id; via = 'consent'; }
-    }
+    const a = consentAccess(req, req.params.anonId, 'case');
+    if (a) { anon_id = a; via = 'consent'; }
   }
   if (!anon_id) return res.status(403).json({ error: 'permission required (token or share code)' });
   const events = db.prepare(`
@@ -115,12 +139,7 @@ app.get('/api/case/:anonId', (req, res) => {
 // --- Download a private document ---
 app.get('/api/case/:anonId/doc/:seq', (req, res) => {
   let anon_id = auth(req);
-  if (!anon_id) {
-    const code = req.headers['x-share-code'] || req.query.share;
-    const c = code && db.prepare(`SELECT anon_id FROM consents WHERE code=? AND anon_id=? AND revoked=0
-      AND expires_at > ?`).get(String(code), req.params.anonId, new Date().toISOString());
-    if (c) anon_id = c.anon_id;
-  }
+  if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'document');
   if (!anon_id) return res.status(403).json({ error: 'permission required' });
   const d = db.prepare('SELECT doc_name, doc_mime, doc_blob FROM events WHERE seq=? AND anon_id=? AND kind=\'document\'')
     .get(req.params.seq, anon_id);
@@ -128,6 +147,67 @@ app.get('/api/case/:anonId/doc/:seq', (req, res) => {
   res.setHeader('Content-Type', d.doc_mime || 'application/octet-stream');
   res.setHeader('Content-Disposition', `attachment; filename="${d.doc_name}"`);
   res.send(d.doc_blob);
+});
+
+// --- Consent management: list + revoke (owner only) ---
+app.get('/api/consents/:anonId', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const consents = db.prepare('SELECT code, created_at, expires_at, revoked FROM consents WHERE anon_id=? ORDER BY created_at DESC').all(anon_id);
+  const accesses = db.prepare('SELECT code, ts, action FROM access_log WHERE anon_id=? ORDER BY ts DESC LIMIT 200').all(anon_id);
+  res.json({ consents, accesses });
+});
+
+app.post('/api/consent/revoke', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const r = db.prepare('UPDATE consents SET revoked=1 WHERE code=? AND anon_id=?')
+    .run(String(req.body?.code || ''), anon_id);
+  if (!r.changes) return res.status(404).json({ error: 'unknown code' });
+  appendEvent({ anon_id, kind: 'consent', note: `share code ${req.body.code} revoked` });
+  res.json({ ok: true });
+});
+
+// --- Case export: signed JSON dossier for legal filings (owner or consent) ---
+app.get('/api/export/:anonId', (req, res) => {
+  let anon_id = auth(req);
+  if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'export');
+  if (!anon_id) return res.status(403).json({ error: 'permission required' });
+  const events = db.prepare(`
+    SELECT e.seq, e.ts, e.kind, e.status, e.lat, e.lon, e.note, e.doc_name, e.prev_hash, e.hash, ct.name AS center
+    FROM events e LEFT JOIN centers ct ON ct.id=e.center_id WHERE e.anon_id=? ORDER BY e.seq`).all(anon_id);
+  const doc = {
+    format: 'refugeestatus.eu case export v1',
+    generated_at: new Date().toISOString(),
+    anon_id, events,
+    chain_note: 'Verify: sha256(prev_hash + canonical payload) = hash for each event; first prev_hash is GENESIS. Independent check: GET /api/audit/' + anon_id,
+  };
+  res.setHeader('Content-Disposition', `attachment; filename="${anon_id}-export.json"`);
+  res.json(doc);
+});
+
+// --- Aggregate statistics: public, for NGO reporting / press ---
+app.get('/api/stats', (_req, res) => {
+  const byStatus = db.prepare(`
+    SELECT COALESCE(s.status,'unknown') status, COUNT(*) n FROM cases c
+    LEFT JOIN (SELECT anon_id, status FROM events WHERE status IS NOT NULL
+               GROUP BY anon_id HAVING seq=MAX(seq)) s ON s.anon_id=c.anon_id
+    GROUP BY 1 ORDER BY n DESC`).all();
+  const byCenter = db.prepare(`
+    SELECT ct.name center, ct.type, COUNT(DISTINCT e.anon_id) cases,
+           ROUND(AVG(julianday('now') - julianday(c.created_at))) avg_days
+    FROM events e JOIN centers ct ON ct.id=e.center_id JOIN cases c ON c.anon_id=e.anon_id
+    GROUP BY ct.id ORDER BY cases DESC`).all();
+  const longWaits = db.prepare(`
+    SELECT anon_id, created_at,
+           CAST(julianday('now') - julianday(created_at) AS INTEGER) days
+    FROM cases WHERE julianday('now') - julianday(created_at) > 180
+    ORDER BY days DESC LIMIT 50`).all();
+  const stale = db.prepare(`
+    SELECT c.anon_id, MAX(e.ts) last_seen FROM cases c JOIN events e ON e.anon_id=c.anon_id
+    GROUP BY c.anon_id HAVING julianday('now') - julianday(MAX(e.ts)) > 30
+    ORDER BY last_seen LIMIT 50`).all();
+  res.json({ by_status: byStatus, by_center: byCenter, long_waits: longWaits, missing_30d: stale });
 });
 
 // --- Audit: anyone can verify the hash chain of a case (no private data) ---

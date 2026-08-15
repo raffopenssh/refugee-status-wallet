@@ -47,6 +47,14 @@ CREATE TABLE IF NOT EXISTS consents (
   expires_at TEXT NOT NULL,
   revoked INTEGER DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS access_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  anon_id TEXT NOT NULL,
+  code TEXT NOT NULL,           -- which share code was used
+  ts TEXT NOT NULL,
+  action TEXT NOT NULL          -- case | document | export
+);
 `);
 
 const seeded = db.prepare('SELECT COUNT(*) c FROM centers').get().c;

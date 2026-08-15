@@ -210,6 +210,73 @@ app.get('/api/stats', (_req, res) => {
   res.json({ by_status: byStatus, by_center: byCenter, long_waits: longWaits, missing_30d: stale });
 });
 
+// --- Emergency alert: one tap, publicly visible distress flag ---
+app.post('/api/alert', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const { lat, lon } = req.body;
+  const r = appendEvent({ anon_id, kind: 'alert', status: null, lat, lon, note: req.body?.note || 'emergency alert' });
+  res.json({ ok: true, ...r });
+});
+
+// --- Legal aid directory (per country, static) ---
+const LEGAL_AID = {
+  AT: [
+    { name: 'BBU Rechtsberatung', info: 'Free state legal counselling in asylum procedures', url: 'https://www.bbu.gv.at', phone: '+43 1 2676 8709 460' },
+    { name: 'Caritas Österreich', info: 'Counselling, shelter, legal help', url: 'https://www.caritas.at', phone: '+43 1 488 31 0' },
+    { name: 'Diakonie Flüchtlingsdienst', info: 'Independent legal advice, appeals', url: 'https://fluechtlingsdienst.diakonie.at', phone: '+43 1 402 67 54' },
+    { name: 'Volkshilfe Österreich', info: 'Social support, basic care counselling', url: 'https://www.volkshilfe.at', phone: '+43 1 402 62 09' },
+    { name: 'UNHCR Österreich', info: 'UN Refugee Agency Austria', url: 'https://www.unhcr.org/at', phone: '+43 1 26060 4048' },
+    { name: 'asylkoordination österreich', info: 'NGO network, referrals', url: 'https://www.asyl.at', phone: '+43 1 532 12 91' },
+  ],
+};
+app.get('/api/legalaid', (req, res) => res.json(LEGAL_AID[req.query.country || 'AT'] || []));
+
+// --- GDPR erasure: owner wipes private data; tombstone kept for audit ---
+app.post('/api/erase', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const tx = db.transaction(() => {
+    db.prepare(`UPDATE events SET lat=NULL, lon=NULL, note=NULL, doc_name=NULL, doc_mime=NULL, doc_blob=NULL WHERE anon_id=?`).run(anon_id);
+    db.prepare('UPDATE consents SET revoked=1 WHERE anon_id=?').run(anon_id);
+    db.prepare('UPDATE cases SET erased=1 WHERE anon_id=?').run(anon_id);
+  });
+  tx();
+  res.json({ ok: true, note: 'private data erased; anonymous tombstone retained for audit statistics' });
+});
+
+// --- CSV exports for administrations ---
+function toCsv(rows) {
+  if (!rows.length) return '';
+  const cols = Object.keys(rows[0]);
+  const esc = v => v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+  return [cols.join(','), ...rows.map(r => cols.map(c => esc(r[c])).join(','))].join('\n');
+}
+app.get('/api/public.csv', (_req, res) => {
+  const rows = db.prepare(`
+    SELECT c.anon_id, c.created_at,
+      CAST(julianday('now') - julianday(c.created_at) AS INTEGER) days_in_system,
+      (SELECT status FROM events e WHERE e.anon_id=c.anon_id AND e.status IS NOT NULL ORDER BY seq DESC LIMIT 1) status,
+      (SELECT COUNT(*) FROM events e WHERE e.anon_id=c.anon_id AND kind='checkin') checkins,
+      (SELECT ts FROM events e WHERE e.anon_id=c.anon_id ORDER BY seq DESC LIMIT 1) last_seen,
+      (SELECT ct.name FROM events e JOIN centers ct ON ct.id=e.center_id
+         WHERE e.anon_id=c.anon_id AND e.center_id IS NOT NULL ORDER BY seq DESC LIMIT 1) center
+    FROM cases c WHERE c.erased=0 ORDER BY c.created_at`).all();
+  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Disposition', 'attachment; filename="refugeestatus-public.csv"');
+  res.send(toCsv(rows));
+});
+app.get('/api/stats.csv', (_req, res) => {
+  const rows = db.prepare(`
+    SELECT ct.country, ct.name center, ct.type, COUNT(DISTINCT e.anon_id) cases,
+           ROUND(AVG(julianday('now') - julianday(c.created_at))) avg_days_in_system
+    FROM events e JOIN centers ct ON ct.id=e.center_id JOIN cases c ON c.anon_id=e.anon_id
+    WHERE c.erased=0 GROUP BY ct.id ORDER BY cases DESC`).all();
+  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Disposition', 'attachment; filename="refugeestatus-centers.csv"');
+  res.send(toCsv(rows));
+});
+
 // --- Audit: anyone can verify the hash chain of a case (no private data) ---
 app.get('/api/audit/:anonId', (req, res) => {
   const events = db.prepare('SELECT seq, ts, kind, prev_hash, hash FROM events WHERE anon_id=? ORDER BY seq')

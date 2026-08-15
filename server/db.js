@@ -57,6 +57,9 @@ CREATE TABLE IF NOT EXISTS access_log (
 );
 `);
 
+// guarded migrations
+try { db.exec('ALTER TABLE cases ADD COLUMN erased INTEGER DEFAULT 0'); } catch { /* exists */ }
+
 const seeded = db.prepare('SELECT COUNT(*) c FROM centers').get().c;
 if (!seeded) {
   const ins = db.prepare(

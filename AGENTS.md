@@ -49,11 +49,22 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   Use them; do not hardcode hex values or ad-hoc radii in components.
   Buttons: base + `.primary` / `.danger` / `.ghost` / `.sm` / `.wide`.
   Every interactive control is >= 44px tall on touch.
+- **Four tabs**: public / my case / centers / help. "Centers" (`Overview`) is the
+  merged former Einrichtungen + Statistik tab: KPIs, data quality, status donut,
+  then the full facility directory — one row per known facility with kind,
+  operator and its counted cases/avg days, including facilities with zero cases.
+  The public table carries a facility column (`CenterTag`) plus a facility filter
+  built from the centres that actually occur in the data. Long names are
+  shortened word by word (`shortCenter`, never the last word — that is the place
+  name), full name in `title`.
 - **Mobile-first**: `nav` becomes a fixed frosted bottom tab bar below 640px;
-  the public case table switches to a card list (`useMedia('(max-width: 640px)')`).
-  Desktop keeps the table and widens the container at 720px+.
+  the public case table switches to a card list (`useMedia('(max-width: 640px)')`)
+  where the facility tag joins the meta row and is hidden when empty; the
+  facility directory collapses to one column. Desktop keeps the table, widens at
+  720px and again at 1040px so the facility column fits without side-scrolling.
+  `.wrap` has `overflow-x: clip` — nothing may push the page sideways at 360px.
 - **Charts are hand-rolled SVG/CSS**, no chart library: `Spark` (status band +
-  event ticks), `Donut` (status split), `.bar`/`.kpi` (per-center, KPIs).
+  event ticks), `Donut` (status split), `.bar`/`.kpi` (per-facility rows, KPIs).
 - There is **no emergency alarm feature** (removed): no `/api/alert*` endpoints,
   no `has_alert` field. Legacy `alert` events in old chains stay untouched.
 - **Append-only event log**: never UPDATE/DELETE rows in `events`. Each event is

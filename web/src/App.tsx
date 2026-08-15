@@ -157,38 +157,110 @@ function eventNote(e: any) {
   return e.note;
 }
 
-function Timeline({ events, t, newSeq, onDoc }: {
+// Icon per event kind. A row of identical dots forces people to read every
+// label; a shape they recognise ("that is the paper one") is read at a glance,
+// which matters most for the people we are building this for.
+function EventIcon({ kind }: { kind: string }) {
+  const p = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2,
+    strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true,
+    width: 15, height: 15 };
+  switch (kind) {
+    case 'document': return <svg {...p}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></svg>;
+    case 'appointment': return <svg {...p}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>;
+    case 'consent': return <svg {...p}><circle cx="18" cy="5" r="2.6" /><circle cx="6" cy="12" r="2.6" /><circle cx="18" cy="19" r="2.6" /><path d="M8.4 13.4l7.2 4.2M15.6 6.4l-7.2 4.2" /></svg>;
+    case 'registered': return <svg {...p}><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z" /></svg>;
+    case 'erased': return <svg {...p}><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>;
+    case 'center_proposed': return <svg {...p}><path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" /><circle cx="12" cy="10" r="2.4" /></svg>;
+    // check-in: a pin, the same glyph as the app icon
+    default: return <svg {...p}><path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" /><path d="M9.2 9.8l2 2 3.6-3.6" /></svg>;
+  }
+}
+
+// The history, as a real timeline: a spine, a coloured marker per event and a
+// card holding the words.
+//   - phone (default): the spine runs down the left, cards stack under each
+//     other. Nothing is off-screen, nothing needs a gesture.
+//   - `rail` (>= 900px): the same cards laid along a horizontal spine, oldest
+//     on the left, today on the right — the shape of a journey. It is moved
+//     with two labelled buttons; the swipe still works but is never the only
+//     way, because a gesture nobody taught you is a feature you do not have.
+function Timeline({ events, t, newSeq, onDoc, rail }: {
   events: any[]; t: Record<string, string>; newSeq?: number;
+  rail?: boolean;
   // Documents are only useful if they can be opened again. The download is
   // authenticated (owner token or share code), so it goes through a handler
   // rather than a bare href with credentials in the URL.
   onDoc?: (seq: number, name: string) => void;
 }) {
-  return (
-    <div className="timeline">
-      {events.map((e, i) => (
-        <div className={`tl-item ${newSeq != null && e.seq === newSeq ? 'tl-new' : ''}`} key={e.seq ?? i}>
-          <span className="tl-dot" style={{ background: SCOL[e.status || e.kind] || NEUTRAL }} />
-          <div>
-            <div className="tl-head">
-              <b>{eventLabel(e, t)}</b>
-              <span className="tl-ts">{fmtT(e.ts)}</span>
-              {newSeq != null && e.seq === newSeq && <span className="chip new-chip">{t.justNow}</span>}
-            </div>
-            {e.kind === 'document' && e.doc_name && (
-              <div className="tl-sub">
-                {e.doc_name}
-                {onDoc && e.seq != null && (
-                  <> · <button type="button" className="linkbtn" onClick={() => onDoc(e.seq, e.doc_name)}>{t.docOpen}</button></>
-                )}
+  const box = useRef<HTMLDivElement>(null);
+  const [ends, setEnds] = useState({ start: false, end: false });
+  const sync = () => {
+    const el = box.current;
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    setEnds({ start: el.scrollLeft > 4, end: el.scrollLeft < max - 4 });
+  };
+  useEffect(() => {
+    const el = box.current;
+    if (!rail || !el) return;
+    // open on today, not on the oldest entry nobody is looking for
+    el.scrollLeft = el.scrollWidth;
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+    // eslint-disable-next-line
+  }, [rail, events.length]);
+  const nudge = (dir: number) => {
+    const el = box.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * Math.max(220, el.clientWidth * 0.75), behavior: 'smooth' });
+  };
+
+  const list = (
+    <div className={`timeline ${rail ? 'tl-rail' : ''}`} ref={box} onScroll={rail ? sync : undefined}>
+      {events.map((e, i) => {
+        const col = SCOL[e.status || e.kind] || NEUTRAL;
+        const isNew = newSeq != null && e.seq === newSeq;
+        return (
+          <div className={`tl-item ${isNew ? 'tl-new' : ''}`}
+            style={{ ['--i' as any]: Math.min(i, 12), ['--c' as any]: col }} key={e.seq ?? i}>
+            <span className="tl-dot" aria-hidden="true"><EventIcon kind={e.kind} /></span>
+            <div className="tl-card">
+              <div className="tl-head">
+                <b>{eventLabel(e, t)}</b>
+                {isNew && <span className="chip new-chip">{t.justNow}</span>}
               </div>
-            )}
-            {e.center && <div className="tl-sub">{e.center}</div>}
-            {e.note && <div className="tl-sub">{eventNote(e)}</div>}
-            {e.lat != null && <div className="tl-sub mono">{e.lat.toFixed(4)}, {e.lon.toFixed(4)}</div>}
+              <div className="tl-ts">{fmtT(e.ts)}</div>
+              {e.center && <div className="tl-sub">{e.center}</div>}
+              {e.kind === 'document' && e.doc_name && (
+                <div className="tl-sub">
+                  {e.doc_name}
+                  {onDoc && e.seq != null && (
+                    <> · <button type="button" className="linkbtn" onClick={() => onDoc(e.seq, e.doc_name)}>{t.docOpen}</button></>
+                  )}
+                </div>
+              )}
+              {e.note && <div className="tl-sub">{eventNote(e)}</div>}
+              {e.lat != null && <div className="tl-sub mono">{e.lat.toFixed(4)}, {e.lon.toFixed(4)}</div>}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
+    </div>
+  );
+  if (!rail) return list;
+  return (
+    <div className="railwrap">
+      {list}
+      <div className="railnav">
+        <button className="sm" onClick={() => nudge(-1)} disabled={!ends.start}>
+          <span className="flip"><ChevIcon /></span> {t.railOlder}
+        </button>
+        <button className="sm" onClick={() => nudge(1)} disabled={!ends.end}>
+          {t.railNewer} <ChevIcon />
+        </button>
+      </div>
     </div>
   );
 }
@@ -219,7 +291,8 @@ function Receipt({ t, entry, queued, onClose }: {
           <span className="chip">{entry.gps ? t.rcWithGps : t.rcNoGps}</span>
         </div>
         <div className="rc-sub">{fmtT(entry.ts)}</div>
-        <div className="rc-next">{queued ? t.rcQueuedHint : t.rcNext}</div>
+        {(queued ? t.rcQueuedHint : t.rcNext) &&
+          <div className="rc-next">{queued ? t.rcQueuedHint : t.rcNext}</div>}
       </div>
       <button className="rc-x ghost sm" onClick={onClose} aria-label={t.hide}><CloseIcon /></button>
     </div>
@@ -229,8 +302,8 @@ function Receipt({ t, entry, queued, onClose }: {
 // The standing answer to "have I already checked in?", at the top of the case
 // home screen. The receipt is the moment; this is the state, and it survives
 // closing the receipt, locking the phone and coming back tomorrow.
-function LastCheckin({ t, entry }: { t: Record<string, string>; entry?: any }) {
-  if (!entry) return <div className="laststate none"><b>{t.lastNone}</b><span>{t.lastNoneSub}</span></div>;
+function LastCheckin({ t, tx, entry }: { t: Record<string, string>; tx: (k: string) => string; entry?: any }) {
+  if (!entry) return <div className="laststate none"><b>{t.lastNone}</b><span>{tx('lastNoneSub')}</span></div>;
   const days = Math.floor((Date.now() - Date.parse(entry.ts)) / 86400000);
   const when = days <= 0 ? t.lastToday : days === 1 ? t.lastYesterday : `${days} ${t.lastDaysAgo}`;
   return (
@@ -241,21 +314,21 @@ function LastCheckin({ t, entry }: { t: Record<string, string>; entry?: any }) {
         {entry.center && <span className="chip">{entry.center}</span>}
       </div>
       <span>{fmtT(entry.ts)}</span>
-      {days >= 7 && <span className="stale-note">{t.lastStale}</span>}
+      {days >= 7 && <span className="stale-note">{tx('lastStale')}</span>}
     </div>
   );
 }
 
 // One thing you can do, as a big tappable row. Everything a case can do is on
 // this list — nothing is discovered by scrolling far enough.
-function HubTile({ onClick, title, sub, badge, icon }: {
-  onClick: () => void; title: string; sub: string; badge?: string; icon: React.ReactNode;
+function HubTile({ onClick, title, sub, badge, icon, i }: {
+  onClick: () => void; title: string; sub: string; badge?: number; icon: React.ReactNode; i?: number;
 }) {
   return (
-    <button className="hubtile" onClick={onClick}>
+    <button className="hubtile" style={{ ['--i' as any]: i ?? 0 }} onClick={onClick}>
       <span className="hub-ic" aria-hidden="true">{icon}</span>
       <span className="hub-txt">
-        <span className="hub-t">{title}{badge ? <span className="chip hub-n">{badge}</span> : null}</span>
+        <span className="hub-t">{title}{badge ? <span className="hub-n">{badge}</span> : null}</span>
         <span className="hub-s">{sub}</span>
       </span>
       <span className="hub-go" aria-hidden="true"><ChevIcon /></span>
@@ -1446,6 +1519,16 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
   const [view, setView] = useState<View>('home');
   const [famCount, setFamCount] = useState(0);
   const [docMsg, setDocMsg] = useState('');
+  // Phones get the label, desktop gets the sentence. Same string key plus
+  // "Long": one screen of words on a 360px display is a wall, on a 1280px one
+  // it is the explanation people would otherwise have to guess.
+  const roomy = useMedia('(min-width: 640px)');
+  // Wide screens get the history as a horizontal rail, and then it must read
+  // chronologically — left to right is a journey, newest-first is a log. The
+  // narrow list keeps newest-first, because on a phone "what happened last"
+  // has to be the first thing under your thumb.
+  const rail = useMedia('(min-width: 900px)');
+  const tx = (k: string) => (roomy && t[k + 'Long']) || t[k];
   const [howDismissed, setHowDismissed] = useState(() => localStorage.getItem('how_seen') === '1');
   const bumpCheckins = () => setCheckins(n => n + 1);
   // The owner sees how their own case is counted publicly, and what makes it
@@ -1681,7 +1764,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
 
   if (view === 'home') return (
     <>
-      <div className="card">
+      <div className="card view-in case-home">
         {header}
         {/* The walkthrough sticks around until the person has actually checked
             in more than once — that is the moment they have understood that a
@@ -1693,17 +1776,30 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
         {/* The one thing a returning person wants to know. */}
         {receipt
           ? <Receipt t={t} entry={receipt} queued={receipt.queued} onClose={() => setReceipt(null)} />
-          : <LastCheckin t={t} entry={lastCheckin} />}
+          : <LastCheckin t={t} tx={tx} entry={lastCheckin} />}
 
         <div className="btnrow">
-          <button className="primary wide" onClick={() => go('checkin')}>
+          {/* Right after a check-in the loud green button must not be
+              "check in again" — that is exactly the double-tap we are curing. */}
+          <button className={`wide ${receipt ? '' : 'primary'}`} onClick={() => go('checkin')}>
             {lastCheckin || receipt ? t.checkinAgain : t.checkin}
           </button>
         </div>
-        {trust && (
-          <p className="hint trustline">
-            <TrustChip t={t} tier={trust} />
-          </p>
+        {/* The history is the product, so the last three entries are on the
+            front screen. Deliberately NOT a swipeable strip here: anything you
+            must know to swipe sideways is invisible to someone who has never
+            been taught that gesture. Three rows, all visible, and one obvious
+            button for the rest. */}
+        {hist.length > 0 && (
+          <div className="homerail">
+            <div className="railhead">{t.hubHistory}</div>
+            <Timeline events={[...hist].reverse().slice(0, 3)} t={t} newSeq={newSeq} />
+            {hist.length > 3 && (
+              <button className="sm ghost showall" onClick={() => go('history')}>
+                {t.showAll} <ChevIcon />
+              </button>
+            )}
+          </div>
         )}
         {msg && <p className={msg === t.erased ? 'ok' : 'err'}>{msg}</p>}
       </div>
@@ -1713,19 +1809,21 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
       <div className="card">
         <h3>{receipt ? t.nextTitle : t.hubTitle}</h3>
         <div className="hub">
-          <HubTile onClick={() => go('docs')} title={t.hubDocs} sub={t.hubDocsSub}
-            badge={docCount ? `${docCount} ${t.hubDocsN}` : ''} icon={<DocIcon />} />
-          <HubTile onClick={() => go('share')} title={t.hubShare} sub={t.hubShareSub}
-            badge={liveCodes ? `${liveCodes} ${t.hubShareN}` : ''} icon={<ShareIcon />} />
-          <HubTile onClick={() => go('appts')} title={t.appointments} sub={t.hubApptsSub}
-            badge={openAppts ? `${openAppts} ${t.hubApptsN}` : ''} icon={<CalIcon />} />
-          <HubTile onClick={() => go('family')} title={t.family} sub={t.hubFamilySub}
-            badge={famCount ? `${famCount} ${t.hubFamilyN}` : ''} icon={<PeopleIcon />} />
-          <HubTile onClick={() => go('history')} title={t.history} sub={t.hubHistorySub}
-            badge={hist.length ? `${hist.length} ${t.hubHistoryN}` : ''} icon={<ListIcon />} />
-          <HubTile onClick={() => go('proof')} title={t.proofTitle} sub={t.hubProofSub}
+          {/* Badges are bare numbers on purpose: "3" needs no plural rule in
+              fourteen languages and is read faster than "3 documents saved". */}
+          <HubTile onClick={() => go('docs')} i={0} title={t.hubDocs} sub={tx('hubDocsSub')}
+            badge={docCount} icon={<DocIcon />} />
+          <HubTile onClick={() => go('share')} i={1} title={t.hubShare} sub={tx('hubShareSub')}
+            badge={liveCodes} icon={<ShareIcon />} />
+          <HubTile onClick={() => go('appts')} i={2} title={t.hubAppts} sub={tx('hubApptsSub')}
+            badge={openAppts} icon={<CalIcon />} />
+          <HubTile onClick={() => go('family')} i={3} title={t.hubFamily} sub={tx('hubFamilySub')}
+            badge={famCount} icon={<PeopleIcon />} />
+          <HubTile onClick={() => go('history')} i={4} title={t.hubHistory} sub={tx('hubHistorySub')}
+            badge={hist.length} icon={<ListIcon />} />
+          <HubTile onClick={() => go('proof')} i={5} title={t.hubProof} sub={tx('hubProofSub')}
             icon={<ShieldIcon />} />
-          <HubTile onClick={() => go('key')} title={t.hubKey} sub={t.hubKeySub}
+          <HubTile onClick={() => go('key')} i={6} title={t.hubKey} sub={tx('hubKeySub')}
             icon={<KeyIcon />} />
         </div>
         {receipt && (
@@ -1738,9 +1836,9 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
   );
 
   if (view === 'checkin') return (
-    <div className="card">
+    <div className="card view-in">
       {back}
-      <h3>{t.checkinTitle}</h3>
+      <h3>{tx('checkinTitle')}</h3>
       <label>{t.statusL}</label>
       <select value={status} onChange={e => setStatus(e.target.value)}>
         {STATUSES.map(s => <option key={s} value={s}>{t['st_' + s]}</option>)}
@@ -1751,7 +1849,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
       <input value={note} onChange={e => setNote(e.target.value)} />
       <Toggle checked={useGps} onChange={setGpsOn}
         label={t.gpsTitle} sub={useGps ? t.gpsOn : t.gpsOff} />
-      <p className="hint gps-why">{useGps ? t.gpsWhy : t.gpsOffWarn}</p>
+      <p className="hint gps-why">{useGps ? tx('gpsWhy') : t.gpsOffWarn}</p>
       <div className="btnrow">
         {/* One label for this action, everywhere: "Check in". The old form
             said "Send check-in" on the button and "Saved" underneath, which
@@ -1766,7 +1864,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
   );
 
   if (view === 'appts') return (
-    <div className="card">
+    <div className="card view-in">
       {back}
       <h3>{t.appointments}</h3>
       <div className="row">
@@ -1794,10 +1892,10 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
   );
 
   if (view === 'docs') return (
-    <div className="card">
+    <div className="card view-in">
       {back}
       <h3>{t.hubDocs}</h3>
-      <p className="hint">{t.uploadDoc}</p>
+      <p className="hint">{tx('uploadDoc')}</p>
       <label>{t.docType}</label>
       <select value={docType} onChange={e => setDocType(e.target.value)}>
         {['bescheid', 'ladung', 'verfahrensanordnung', 'zustellung', 'karte', 'sonstiges'].map(d =>
@@ -1817,10 +1915,10 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
   );
 
   if (view === 'share') return (
-    <div className="card">
+    <div className="card view-in">
       {back}
       <h3>{t.shareTitle}</h3>
-      <p className="hint">{t.shareIntro}</p>
+      <p className="hint">{tx('shareIntro')}</p>
       <div className="btnrow">
         <button className="primary wide" onClick={consent} disabled={!ready}>{t.shareBtn}</button>
       </div>
@@ -1849,13 +1947,13 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
 
   if (view === 'family') return (
     <>
-      <div className="card">{back}</div>
+      <div className="card view-in">{back}</div>
       <Family t={t} anonId={anonId} token={token} ready={ready} onCount={setFamCount} />
     </>
   );
 
   if (view === 'key') return (
-    <div className="card">
+    <div className="card view-in">
       {back}
       <h3>{t.hubKeyTitle}</h3>
       <MyKey t={t} anonId={anonId} token={token} onSwitch={() => setMode('rejoin')} />
@@ -1868,22 +1966,28 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
 
   if (view === 'proof') return (
     <>
-      <div className="card">{back}</div>
+      <div className="card view-in">{back}</div>
       <OfflineProof t={t} anonId={anonId} token={token} ready={ready} />
     </>
   );
 
   // history
   return (
-    <div className="card" ref={histRef}>
+    <div className="card view-in" ref={histRef}>
       {back}
       <div className="hist-head">
         <h3>{t.history}</h3>
         <button className="sm ghost" onClick={loadHist} disabled={!anonId}>{t.refresh}</button>
       </div>
       {chain !== null && <p className={`hist-chain ${chain ? 'ok' : 'err'}`}>{chain ? t.chainOk : t.chainBad}</p>}
+      {trust && (
+        <p className="hint trustline">
+          {t.yourTrust}: <TrustChip t={t} tier={trust} />{' '}
+          {trust === 'new' && t.yourTrustHint}
+        </p>
+      )}
       {hist.length > 0
-        ? <Timeline events={[...hist].reverse()} t={t} newSeq={newSeq} onDoc={openDoc} />
+        ? <Timeline events={rail ? [...hist] : [...hist].reverse()} t={t} newSeq={newSeq} onDoc={openDoc} rail={rail} />
         : <p className="hint">{t.histEmpty}</p>}
       <div className="btnrow">
         <button onClick={exportCase} disabled={!ready}>{t.exportBtn}</button>

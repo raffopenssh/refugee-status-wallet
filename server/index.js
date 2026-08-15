@@ -118,14 +118,18 @@ function verifyPin(pin, stored) {
 const newPin = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0');
 
 // --- Registration: returns anon id + one-time-shown secret token ---
-// Rate-limited per IP: registering is cheap for a person, expensive for a spammer.
-const regHits = new Map(); // ip -> [timestamps]
+// Rate-limited per network: registering is cheap for a person, expensive for a
+// spammer. The counter is keyed by the same peppered, expiring IP hash the rest
+// of the system uses — "we store no plaintext IP addresses" has to hold for the
+// in-memory structures too, not only for the database.
+const regHits = new Map(); // ip hash -> [timestamps]
 const REG_LIMIT = Number(process.env.RS_REG_LIMIT) || 5;
 function rateLimited(ip, max = REG_LIMIT, windowMs = 3600_000, store = regHits) {
+  const key = ipHash(ip);
   const now = Date.now();
-  const hits = (store.get(ip) || []).filter(t => now - t < windowMs);
-  if (hits.length >= max) { store.set(ip, hits); return true; }
-  hits.push(now); store.set(ip, hits);
+  const hits = (store.get(key) || []).filter(t => now - t < windowMs);
+  if (hits.length >= max) { store.set(key, hits); return true; }
+  hits.push(now); store.set(key, hits);
   if (store.size > 10000) store.clear(); // crude memory bound
   return false;
 }
@@ -542,12 +546,26 @@ app.post('/api/centers/:id/review', (req, res) => {
   res.json({ ok: true, id, status: approve ? 'confirmed' : 'rejected' });
 });
 
+// Share codes can now be typed in by hand (counselling services get them read
+// out over the phone), so the endpoint must not double as a guessing oracle:
+// wrong codes are counted per network and cut off after 20 per hour.
+const shareFails = new Map();
 function consentAccess(req, anonId, action) {
   const code = req.headers['x-share-code'] || req.query.share;
   if (!code) return null;
+  // Only *failed* attempts are counted, so a lawyer working through a case all
+  // afternoon is never locked out, while guessing is.
+  const key = ipHash(req.ip);
+  const now = Date.now();
+  const misses = (shareFails.get(key) || []).filter(t => now - t < 3600_000);
+  if (misses.length >= 20) { shareFails.set(key, misses); return null; }
   const c = db.prepare(`SELECT anon_id, code FROM consents WHERE code=? AND anon_id=? AND revoked=0
     AND expires_at > ?`).get(String(code), anonId, new Date().toISOString());
-  if (!c) return null;
+  if (!c) {
+    misses.push(now); shareFails.set(key, misses);
+    if (shareFails.size > 10000) shareFails.clear();
+    return null;
+  }
   db.prepare('INSERT INTO access_log (anon_id, code, ts, action) VALUES (?,?,?,?)')
     .run(c.anon_id, c.code, new Date().toISOString(), action);
   return c.anon_id;
@@ -611,13 +629,18 @@ app.get('/api/export/:anonId', (req, res) => {
   if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'export');
   if (!anon_id) return res.status(403).json({ error: 'permission required' });
   const events = db.prepare(`
-    SELECT e.seq, e.ts, e.kind, e.status, e.lat, e.lon, e.note, e.doc_name, e.doc_type, e.prev_hash, e.hash, ct.name AS center
+    SELECT e.seq, e.ts, e.kind, e.status, e.center_id, e.lat, e.lon, e.note, e.doc_name, e.doc_type, e.prev_hash, e.hash, ct.name AS center
     FROM events e LEFT JOIN centers ct ON ct.id=e.center_id WHERE e.anon_id=? ORDER BY e.seq`).all(anon_id);
   const doc = {
     format: 'refugeestatus.eu case export v1',
     generated_at: new Date().toISOString(),
     anon_id, events,
-    chain_note: 'Verify: sha256(prev_hash + canonical payload) = hash for each event; first prev_hash is GENESIS. Independent check: GET /api/audit/' + anon_id,
+    // An export that cannot be recomputed by the other side is just a printout.
+    // These two lines are the whole verification procedure, including the exact
+    // canonical payload: field order matters, doc_type is present only on
+    // document events created after it was introduced (older chains omit it).
+    chain_note: 'Verify each event: hash = sha256(prev_hash + payload), where payload = JSON.stringify({anon_id, ts, kind, status, center_id, lat, lon, note, doc_name[, doc_type]}) with exactly that key order, nulls kept, doc_type present only if non-null. The first prev_hash is the literal string GENESIS, and every later prev_hash must equal the previous event\'s hash. Independent check: GET /api/audit/' + anon_id,
+    chain_note_caveat: 'Fields erased under the right to erasure (lat, lon, note, doc_name) are blanked in the database, so events recorded before an erasure no longer recompute. The erasure itself is an event in the chain.',
   };
   res.setHeader('Content-Disposition', `attachment; filename="${anon_id}-export.json"`);
   res.json(doc);
@@ -718,13 +741,17 @@ app.post('/api/erase', (req, res) => {
   if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
   const tx = db.transaction(() => {
     db.prepare(`UPDATE events SET lat=NULL, lon=NULL, note=NULL, doc_name=NULL, doc_mime=NULL, doc_blob=NULL, doc_type=NULL WHERE anon_id=?`).run(anon_id);
+    // Appointment titles are free text people write themselves ("BFA interview",
+    // sometimes a lawyer's name). They are private data like a note, so an
+    // erasure that left them standing would be a half-truth.
+    db.prepare('DELETE FROM appointments WHERE anon_id=?').run(anon_id);
     db.prepare('UPDATE consents SET revoked=1 WHERE anon_id=?').run(anon_id);
     db.prepare('UPDATE cases SET erased=1 WHERE anon_id=?').run(anon_id);
     // erasure also cuts the family link: nobody keeps seeing an erased case
     db.prepare('DELETE FROM household_members WHERE anon_id=? OR guardian_id=?').run(anon_id, anon_id);
   });
   tx();
-  res.json({ ok: true, note: 'private data erased; anonymous tombstone retained for audit statistics' });
+  res.json({ ok: true, note: 'private data erased (gps, notes, documents, appointments); share codes revoked; anonymous tombstone retained for audit statistics' });
 });
 
 // --- CSV exports for administrations ---
@@ -975,10 +1002,19 @@ app.get('/api/audit/:anonId', (req, res) => {
 // Publishing the rule and the counts is the honest alternative to pretending
 // an anonymous register cannot be spammed.
 app.get('/api/integrity', (_req, res) => {
+  const trust = trustMap();
   const tiers = {};
-  for (const t of trustMap().values()) tiers[t] = (tiers[t] || 0) + 1;
+  for (const t of trust.values()) tiers[t] = (tiers[t] || 0) + 1;
+  const counted = [...trust.values()].filter(t => COUNTED.has(t)).length;
   res.json({
     tiers,
+    // The same three numbers /api/stats reports, repeated here so the counting
+    // rule and its effect can be read in one place, as the About page says.
+    counted,
+    total: trust.size,
+    excluded: trust.size - counted,
+    rule: 'Headline figures count only cases created from a staff-issued invite (verified) or corroborated by activity on several days (active). Uncorroborated new cases and cases flagged as bulk-created are excluded.',
+    unweighted_figures: '/api/stats?include=all',
     definitions: {
       verified: 'created from a staff-issued invite sticker handed over in person',
       active: 'self-created and corroborated by activity on several distinct days over time',

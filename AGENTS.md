@@ -39,6 +39,22 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   the mechanism and the flows for each kind of user (refugees, NGOs/lawyers,
   staff, public/press) plus what the project deliberately cannot do. Prose
   lives in the component, not in `i18n.ts` — it is two languages by design.
+  **Everything it promises must exist in the product**; the server tests
+  `consent: a share code opens…` and `erasure clears every private field…`
+  exist to keep the page honest. If you change a promise there, change the code
+  (or the promise) in the same commit.
+- **Helper (NGO/lawyer) entry**: a share code is usable without a link.
+  `HelperEntry` ("I have a share code", on the `StartHint` and on the new-case
+  screen) takes anonymous ID + code, or a pasted `?id=&share=` link, and opens
+  the read-only `Caseworker` view. The code is never persisted, only held in
+  component state. `Caseworker` shows the timeline newest-first with document
+  downloads, the JSON dossier and the `.ics` file, all fetched with the code and
+  saved as blobs (`saveUrl`), and a "Close case" button. Wrong codes are counted
+  per peppered IP hash: 20 misses/h then silence — successful reads never count,
+  so an adviser working through a case all afternoon is not locked out.
+- **Staff facility review** in the UI: `ReviewTool` in the Help tab lists
+  `status='proposed'` centres and approves/rejects them with the staff key from
+  `localStorage` (same key as the sticker batches).
 - **Favicon/app icon**: Lucide `map-pin-check` on `--accent` (`web/public/favicon.svg`,
   `mark.svg` is the same glyph unboxed). Raster sizes are generated from it:
   `convert -background none -density 400 favicon.svg -resize NxN icon-N.png`
@@ -72,7 +88,18 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   publicly auditable via `GET /api/audit/:anonId`.
 - **Privacy**: secret tokens stored only as sha256. Public endpoint exposes no GPS,
   notes, or documents. Private data requires `X-Case-Token` (owner) or
-  `X-Share-Code` (NGO consent, expiring, revocable).
+  `X-Share-Code` (NGO consent, expiring, revocable). **No IP is stored anywhere,
+  including in memory**: the registration rate limiter is keyed by the same
+  peppered, 7-day-expiring `ipHash()` as the sybil signals, and the app writes no
+  access log of its own (Datenschutz 3.4 says exactly that).
+- **Erasure** (`POST /api/erase`) blanks lat/lon/note/doc_* on every event,
+  **deletes appointments** (their titles are free text people typed), revokes all
+  share codes and cuts family links. Anything added later that stores user prose
+  must be erased here too.
+- **Exports must be independently verifiable**: `/api/export` carries the exact
+  canonical-payload recipe (key order, nulls, conditional `doc_type`) so an
+  opposing party can recompute every hash without this codebase. A test follows
+  that recipe literally — keep them in sync with `appendEvent` in `server/db.js`.
 - IDs use a confusion-free alphabet (no 0/O/1/I/L).
 - i18n in `web/src/i18n.ts` (en, de, ar, fa, so, ps, fr, uk); RTL handled via `dir`.
 - Centers seeded in `server/db.js` (Austria: reception, detention/PAZ,

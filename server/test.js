@@ -515,6 +515,78 @@ test('centers: staff can approve or reject a proposal outright', async () => {
   assert.strictEqual(ok.status, 'confirmed');
 });
 
+// The About page promises advisers see "the full case history including GPS,
+// appointments and documents", that the export can be recomputed by the other
+// side, and that every access is visible to the person. All four in one test,
+// because they are one promise from the outside.
+test('consent: a share code opens history, documents, appointments and export', async () => {
+  const a = await register();
+  const H = { 'X-Case-Token': a.token };
+  await post('/api/checkin', { anon_id: a.anon_id, status: 'detention', lat: 48.2, lon: 16.3, note: 'moved at night' }, H);
+  await post('/api/document', { anon_id: a.anon_id, name: 'bescheid.txt', mime: 'text/plain', data: Buffer.from('hello').toString('base64') }, H);
+  await post('/api/appointment', { anon_id: a.anon_id, title: 'BFA', due_ts: new Date(Date.now() + 864e5).toISOString() }, H);
+  const c = await j(await post('/api/consent', { anon_id: a.anon_id }, H));
+  const q = `share=${c.code}`;
+
+  const hist = await j(await fetch(`${B}/api/case/${a.anon_id}?${q}`));
+  assert.strictEqual(hist.access, 'consent');
+  const checkin = hist.events.find(e => e.kind === 'checkin');
+  assert.strictEqual(checkin.lat, 48.2, 'consent includes GPS');
+  const doc = hist.events.find(e => e.kind === 'document');
+  const dl = await fetch(`${B}/api/case/${a.anon_id}/doc/${doc.seq}?${q}`);
+  assert.strictEqual(await dl.text(), 'hello', 'document downloadable with the code');
+  const appts = await j(await fetch(`${B}/api/appointments/${a.anon_id}?${q}`));
+  assert.strictEqual(appts.length, 1);
+  const ics = await fetch(`${B}/api/appointments/${a.anon_id}/calendar.ics?${q}`);
+  assert.ok((await ics.text()).startsWith('BEGIN:VCALENDAR'));
+
+  // "an opposing party can recompute it": follow the export's own recipe.
+  const ex = await j(await fetch(`${B}/api/export/${a.anon_id}?${q}`));
+  let prev = 'GENESIS';
+  for (const e of ex.events) {
+    const payload = JSON.stringify({
+      anon_id: ex.anon_id, ts: e.ts, kind: e.kind, status: e.status ?? null,
+      center_id: e.center_id ?? null, lat: e.lat ?? null, lon: e.lon ?? null,
+      note: e.note ?? null, doc_name: e.doc_name ?? null,
+      ...(e.doc_type ? { doc_type: e.doc_type } : {}),
+    });
+    assert.strictEqual(e.prev_hash, prev, 'chain links');
+    assert.strictEqual(crypto.createHash('sha256').update(prev + payload).digest('hex'), e.hash,
+      'export can be recomputed from its own chain_note recipe');
+    prev = e.hash;
+  }
+
+  // every access shows up for the owner, and revocation is immediate
+  const seen = await j(await fetch(`${B}/api/consents/${a.anon_id}`, { headers: H }));
+  assert.deepStrictEqual([...new Set(seen.accesses.map(x => x.action))].sort(),
+    ['appointments', 'calendar', 'case', 'document', 'export']);
+  await post('/api/consent/revoke', { anon_id: a.anon_id, code: c.code }, H);
+  assert.strictEqual((await fetch(`${B}/api/case/${a.anon_id}?${q}`)).status, 403);
+  assert.strictEqual((await fetch(`${B}/api/case/${a.anon_id}/doc/${doc.seq}?${q}`)).status, 403);
+});
+
+// "one tap irreversibly removes GPS, notes, documents and appointments".
+test('erasure clears every private field the UI promises', async () => {
+  const a = await register();
+  const H = { 'X-Case-Token': a.token };
+  await post('/api/checkin', { anon_id: a.anon_id, status: 'detention', lat: 48.2, lon: 16.3, note: 'private' }, H);
+  await post('/api/document', { anon_id: a.anon_id, name: 'x.txt', mime: 'text/plain', data: Buffer.from('s').toString('base64') }, H);
+  await post('/api/appointment', { anon_id: a.anon_id, title: 'lawyer Meier', due_ts: new Date(Date.now() + 864e5).toISOString() }, H);
+  const c = await j(await post('/api/consent', { anon_id: a.anon_id }, H));
+  await post('/api/erase', { anon_id: a.anon_id }, H);
+
+  const after = await j(await fetch(`${B}/api/case/${a.anon_id}`, { headers: H }));
+  for (const e of after.events) {
+    assert.strictEqual(e.lat, null); assert.strictEqual(e.lon, null);
+    assert.strictEqual(e.note, null); assert.strictEqual(e.doc_name, null);
+  }
+  assert.deepStrictEqual(await j(await fetch(`${B}/api/appointments/${a.anon_id}`, { headers: H })), [],
+    'appointment titles are free text and go with the rest');
+  assert.strictEqual((await fetch(`${B}/api/case/${a.anon_id}?share=${c.code}`)).status, 403,
+    'erasure revokes outstanding share codes');
+  assert.ok((await j(await fetch(`${B}/api/audit/${a.anon_id}`))).events.length, 'the chain itself stays');
+});
+
 // must run last: exhausts the per-IP registration limit (RS_REG_LIMIT=100)
 test('register is rate-limited per IP', async () => {
   let got429 = false;

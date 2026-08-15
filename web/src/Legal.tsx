@@ -75,9 +75,13 @@ function Datenschutz() {
         keine GPS-Punkte, Notizen oder Dokumente.</p>
       <p><b>3.3 Zugriffsprotokoll.</b> Jeder Zugriff über einen Freigabecode wird protokolliert
         und ist für die betroffene Person einsehbar (Transparenz gem. Art. 15 DSGVO).</p>
-      <p><b>3.4 Server-Logfiles.</b> IP-Adresse, Datum/Uhrzeit, angeforderte Seite, Browsertyp,
-        Betriebssystem, Referrer — zur Betriebssicherung und Fehleranalyse. Rechtsgrundlage:
-        Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse).</p>
+      <p><b>3.4 Server-Logfiles.</b> Die Anwendung selbst führt kein Zugriffsprotokoll: es werden
+        zu Anfragen keine IP-Adressen, Referrer oder User-Agents gespeichert. Auch die Begrenzung
+        der Registrierungen pro Netz arbeitet ausschließlich mit dem unter 3.5 beschriebenen
+        gepfefferten, nach 7 Tagen gelöschten Hash. Auf Ebene des Hosters bzw. eines vorgelagerten
+        Reverse-Proxys können systembedingt kurzzeitig technische Verbindungsdaten anfallen, auf
+        die wir keinen Einfluss haben; Rechtsgrundlage insoweit Art. 6 Abs. 1 lit. f DSGVO
+        (Betriebssicherheit).</p>
       <p><b>3.5 Missbrauchsabwehr (Anti-Sybil).</b> Damit nicht eine einzelne Person hunderte
         Scheinfälle anlegen und die öffentlichen Zahlen verfälschen kann, verlangt jede
         Registrierung einen Rechennachweis (Proof of Work) des Browsers. Dessen Schwierigkeit

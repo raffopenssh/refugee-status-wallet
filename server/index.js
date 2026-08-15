@@ -1,0 +1,144 @@
+import express from 'express';
+import crypto from 'node:crypto';
+import db, { sha256, appendEvent } from './db.js';
+
+const app = express();
+app.use(express.json({ limit: '8mb' }));
+
+const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no confusable chars
+function randId(groups = 2, len = 4, prefix = 'RS') {
+  const g = [];
+  for (let i = 0; i < groups; i++) {
+    let s = '';
+    for (let j = 0; j < len; j++) s += ALPHABET[crypto.randomInt(ALPHABET.length)];
+    g.push(s);
+  }
+  return `${prefix}-${g.join('-')}`;
+}
+
+function auth(req) {
+  const token = req.headers['x-case-token'] || req.body?.token;
+  const anon_id = req.params.anonId || req.body?.anon_id;
+  if (!token || !anon_id) return null;
+  const row = db.prepare('SELECT anon_id FROM cases WHERE anon_id=? AND token_hash=?')
+    .get(anon_id, sha256(String(token)));
+  return row ? row.anon_id : null;
+}
+
+// --- Registration: returns anon id + one-time-shown secret token ---
+app.post('/api/register', (req, res) => {
+  const anon_id = randId();
+  const token = crypto.randomBytes(24).toString('base64url');
+  const created_at = new Date().toISOString();
+  db.prepare('INSERT INTO cases (anon_id, token_hash, created_at, lang) VALUES (?,?,?,?)')
+    .run(anon_id, sha256(token), created_at, req.body?.lang || 'en');
+  appendEvent({ anon_id, kind: 'registered', status: 'unknown', note: null });
+  res.json({ anon_id, token, created_at });
+});
+
+// --- Check-in: timestamp + GPS + optional center + status + note ---
+app.post('/api/checkin', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const { status, center_id, lat, lon, note } = req.body;
+  const r = appendEvent({ anon_id, kind: 'checkin', status, center_id, lat, lon, note });
+  res.json({ ok: true, ...r });
+});
+
+// --- Document upload (base64 JSON, kept private) ---
+app.post('/api/document', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const { name, mime, data } = req.body;
+  if (!name || !data) return res.status(400).json({ error: 'name and data required' });
+  const blob = Buffer.from(data, 'base64');
+  if (blob.length > 5 * 1024 * 1024) return res.status(413).json({ error: 'max 5MB' });
+  const r = appendEvent({ anon_id, kind: 'document', doc_name: name, doc_mime: mime, doc_blob: blob });
+  res.json({ ok: true, ...r });
+});
+
+// --- Consent: refugee generates a share code for an NGO (default 30 days) ---
+app.post('/api/consent', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const code = randId(2, 4, 'SHARE');
+  const created_at = new Date().toISOString();
+  const days = Math.min(Number(req.body?.days) || 30, 365);
+  const expires_at = new Date(Date.now() + days * 864e5).toISOString();
+  db.prepare('INSERT INTO consents (code, anon_id, created_at, expires_at) VALUES (?,?,?,?)')
+    .run(code, anon_id, created_at, expires_at);
+  appendEvent({ anon_id, kind: 'consent', note: `share code issued, expires ${expires_at}` });
+  res.json({ code, expires_at });
+});
+
+// --- Public table: anonymous, aggregated only ---
+app.get('/api/public', (_req, res) => {
+  const rows = db.prepare(`
+    SELECT c.anon_id, c.created_at,
+      (SELECT status FROM events e WHERE e.anon_id=c.anon_id AND e.status IS NOT NULL ORDER BY seq DESC LIMIT 1) AS status,
+      (SELECT ts FROM events e WHERE e.anon_id=c.anon_id ORDER BY seq DESC LIMIT 1) AS last_seen,
+      (SELECT COUNT(*) FROM events e WHERE e.anon_id=c.anon_id AND kind='checkin') AS checkins,
+      (SELECT ct.name FROM events e JOIN centers ct ON ct.id=e.center_id
+         WHERE e.anon_id=c.anon_id AND e.center_id IS NOT NULL ORDER BY seq DESC LIMIT 1) AS center,
+      (SELECT ct.type FROM events e JOIN centers ct ON ct.id=e.center_id
+         WHERE e.anon_id=c.anon_id AND e.center_id IS NOT NULL ORDER BY seq DESC LIMIT 1) AS center_type
+    FROM cases c ORDER BY c.created_at DESC LIMIT 500`).all();
+  const now = Date.now();
+  res.json(rows.map(r => ({ ...r, days_in_system: Math.floor((now - Date.parse(r.created_at)) / 864e5) })));
+});
+
+app.get('/api/centers', (_req, res) => {
+  res.json(db.prepare('SELECT * FROM centers ORDER BY country, type, name').all());
+});
+
+// --- Full case history: owner token OR valid consent share code ---
+app.get('/api/case/:anonId', (req, res) => {
+  let anon_id = auth(req);
+  let via = 'owner';
+  if (!anon_id) {
+    const code = req.headers['x-share-code'] || req.query.share;
+    if (code) {
+      const c = db.prepare(`SELECT anon_id FROM consents WHERE code=? AND anon_id=? AND revoked=0
+        AND expires_at > ?`).get(String(code), req.params.anonId, new Date().toISOString());
+      if (c) { anon_id = c.anon_id; via = 'consent'; }
+    }
+  }
+  if (!anon_id) return res.status(403).json({ error: 'permission required (token or share code)' });
+  const events = db.prepare(`
+    SELECT e.seq, e.ts, e.kind, e.status, e.lat, e.lon, e.note, e.doc_name, e.prev_hash, e.hash,
+           ct.name AS center
+    FROM events e LEFT JOIN centers ct ON ct.id=e.center_id
+    WHERE e.anon_id=? ORDER BY e.seq`).all(anon_id);
+  res.json({ anon_id, access: via, events });
+});
+
+// --- Download a private document ---
+app.get('/api/case/:anonId/doc/:seq', (req, res) => {
+  let anon_id = auth(req);
+  if (!anon_id) {
+    const code = req.headers['x-share-code'] || req.query.share;
+    const c = code && db.prepare(`SELECT anon_id FROM consents WHERE code=? AND anon_id=? AND revoked=0
+      AND expires_at > ?`).get(String(code), req.params.anonId, new Date().toISOString());
+    if (c) anon_id = c.anon_id;
+  }
+  if (!anon_id) return res.status(403).json({ error: 'permission required' });
+  const d = db.prepare('SELECT doc_name, doc_mime, doc_blob FROM events WHERE seq=? AND anon_id=? AND kind=\'document\'')
+    .get(req.params.seq, anon_id);
+  if (!d) return res.status(404).json({ error: 'not found' });
+  res.setHeader('Content-Type', d.doc_mime || 'application/octet-stream');
+  res.setHeader('Content-Disposition', `attachment; filename="${d.doc_name}"`);
+  res.send(d.doc_blob);
+});
+
+// --- Audit: anyone can verify the hash chain of a case (no private data) ---
+app.get('/api/audit/:anonId', (req, res) => {
+  const events = db.prepare('SELECT seq, ts, kind, prev_hash, hash FROM events WHERE anon_id=? ORDER BY seq')
+    .all(req.params.anonId);
+  if (!events.length) return res.status(404).json({ error: 'unknown id' });
+  let ok = events[0].prev_hash === 'GENESIS';
+  for (let i = 1; i < events.length; i++) if (events[i].prev_hash !== events[i-1].hash) ok = false;
+  res.json({ anon_id: req.params.anonId, chain_intact: ok, events });
+});
+
+const PORT = process.env.PORT || 8787;
+app.listen(PORT, '127.0.0.1', () => console.log(`api on http://127.0.0.1:${PORT}`));

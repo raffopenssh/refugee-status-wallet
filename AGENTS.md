@@ -1,0 +1,57 @@
+# refugeestatus.eu
+
+Anonymous, tamper-evident tracking of refugee whereabouts. Refugees register
+and receive a public anonymous ID (RS-XXXX-XXXX) plus a one-time secret token.
+They check in with timestamp/GPS/center/status, upload documents, and issue
+consent share codes for NGOs. Public sees only anonymous aggregates.
+
+## Architecture
+
+- `web/` — Vite + React + TypeScript frontend. Dev server on port **8000**
+  (exe.dev proxy default: https://refugeestatus.exe.xyz/). Proxies `/api` to the backend.
+- `server/` — Express + better-sqlite3 API on **127.0.0.1:8787**.
+  DB file: `server/refugeestatus.db` (WAL mode).
+
+## Conventions
+
+- **No emojis anywhere in the UI.** Plain-text markers only (`[rs]`, `[doc]`, `!`, `OK`).
+- **Append-only event log**: never UPDATE/DELETE rows in `events`. Each event is
+  hash-chained (`hash = sha256(prev_hash + canonical payload)`) → tamper-evident,
+  publicly auditable via `GET /api/audit/:anonId`.
+- **Privacy**: secret tokens stored only as sha256. Public endpoint exposes no GPS,
+  notes, or documents. Private data requires `X-Case-Token` (owner) or
+  `X-Share-Code` (NGO consent, expiring, revocable).
+- IDs use a confusion-free alphabet (no 0/O/1/I/L).
+- i18n in `web/src/i18n.ts` (en, de, ar, fa, so, ps, fr, uk); RTL handled via `dir`.
+- Centers seeded in `server/db.js` (Austria: reception, detention/PAZ,
+  federal care incl. container-only facilities). Add countries there.
+
+## Build / run / test
+
+```bash
+# deps (node lives in ~/node, symlinked into ~/.local/bin)
+cd web && npm install
+cd server && npm install
+
+# run (systemd, already enabled)
+sudo systemctl restart refugee-api refugee-web
+journalctl -u refugee-api -f
+
+# run manually
+node server/index.js          # API :8787
+cd web && npm run dev         # frontend :8000
+
+# typecheck / production build
+cd web && npx tsc -b && npm run build
+
+# smoke test
+curl -s -X POST localhost:8787/api/register -H 'Content-Type: application/json' -d '{}'
+curl -s localhost:8787/api/public
+curl -s localhost:8787/api/audit/<ANON_ID>   # chain_intact must be true
+```
+
+## Deployment notes
+
+- Vite `allowedHosts` must include `refugeestatus.exe.xyz` (see `web/vite.config.ts`).
+- Dev server binds 0.0.0.0:8000; API deliberately binds 127.0.0.1 only.
+- For production, replace the Vite dev service with `npm run build` + static serving.

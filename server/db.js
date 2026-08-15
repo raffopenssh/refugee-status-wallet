@@ -1,0 +1,106 @@
+import Database from 'better-sqlite3';
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const db = new Database(path.join(__dirname, 'refugeestatus.db'));
+db.pragma('journal_mode = WAL');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS centers (
+  id INTEGER PRIMARY KEY,
+  country TEXT NOT NULL,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,          -- reception | detention | federal_care
+  operator TEXT,
+  lat REAL, lon REAL,
+  notes TEXT
+);
+
+CREATE TABLE IF NOT EXISTS cases (
+  anon_id TEXT PRIMARY KEY,     -- public anonymous id, e.g. RS-7F3K-Q2M8
+  token_hash TEXT NOT NULL,     -- sha256 of secret token (never stored plain)
+  created_at TEXT NOT NULL,     -- ISO timestamp
+  lang TEXT DEFAULT 'en'
+);
+
+-- Append-only, hash-chained event log. No UPDATE/DELETE is ever issued.
+CREATE TABLE IF NOT EXISTS events (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  anon_id TEXT NOT NULL REFERENCES cases(anon_id),
+  ts TEXT NOT NULL,
+  kind TEXT NOT NULL,           -- registered | checkin | document | consent | status
+  status TEXT,                  -- free | reception | detention | deported | released | unknown
+  center_id INTEGER,
+  lat REAL, lon REAL,
+  note TEXT,
+  doc_name TEXT, doc_mime TEXT, doc_blob BLOB,  -- private: only via token/consent
+  prev_hash TEXT NOT NULL,
+  hash TEXT NOT NULL            -- sha256(prev_hash + canonical payload) => tamper-evident
+);
+
+CREATE TABLE IF NOT EXISTS consents (
+  code TEXT PRIMARY KEY,        -- share code the refugee hands to an NGO
+  anon_id TEXT NOT NULL REFERENCES cases(anon_id),
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  revoked INTEGER DEFAULT 0
+);
+`);
+
+const seeded = db.prepare('SELECT COUNT(*) c FROM centers').get().c;
+if (!seeded) {
+  const ins = db.prepare(
+    'INSERT INTO centers (country,name,type,operator,lat,lon,notes) VALUES (?,?,?,?,?,?,?)');
+  const at = [
+    ['AT','Erstaufnahmestelle Ost – Traiskirchen','reception','BBU GmbH',48.0117,16.2925,'Main federal initial reception centre, Lower Austria'],
+    ['AT','Erstaufnahmestelle West – Thalham','reception','BBU GmbH',47.9366,13.4899,'St. Georgen im Attergau, Upper Austria'],
+    ['AT','Erstaufnahmestelle Flughafen – Schwechat','reception','BBU GmbH',48.1103,16.5697,'Airport procedure centre, Vienna Airport'],
+    ['AT','Anhaltezentrum Vordernberg','detention','BMI / municipality',47.4890,14.9970,'Dedicated pre-deportation detention centre (Schubhaft), Styria'],
+    ['AT','Polizeianhaltezentrum Hernalser Gürtel','detention','BMI',48.2167,16.3333,'Police detention centre used for Schubhaft, Vienna'],
+    ['AT','Polizeianhaltezentrum Rossauer Lände','detention','BMI',48.2222,16.3672,'Police detention centre, Vienna'],
+    ['AT','Polizeianhaltezentrum Salzburg','detention','BMI',47.8095,13.0550,'Police detention centre, Salzburg'],
+    ['AT','Polizeianhaltezentrum Innsbruck','detention','BMI',47.2692,11.4041,'Police detention centre, Tyrol'],
+    ['AT','Polizeianhaltezentrum Graz','detention','BMI',47.0707,15.4395,'Police detention centre, Styria'],
+    ['AT','Polizeianhaltezentrum Klagenfurt','detention','BMI',46.6247,14.3053,'Police detention centre, Carinthia'],
+    ['AT','Bundesbetreuungseinrichtung Fieberbrunn','federal_care',"BBU GmbH",47.4767,12.5428,'Federal care facility, Tyrol'],
+    ['AT','Bundesbetreuungseinrichtung Ossiach','federal_care','BBU GmbH',46.6742,13.9872,'Federal care facility, Carinthia'],
+    ['AT','Bundesbetreuungseinrichtung Bad Kreuzen','federal_care','BBU GmbH',48.2589,14.7900,'Federal care facility, Upper Austria'],
+    ['AT','Bundesbetreuungseinrichtung Steinhaus am Semmering','federal_care','BBU GmbH',47.6360,15.7830,'Federal care facility, Styria'],
+    ['AT','Rückkehrberatungseinrichtung Schwechat','federal_care','BBU GmbH',48.1400,16.4700,'Return counselling facility, Lower Austria'],
+    ['AT','Containerdorf Flughafen Wien-Schwechat (Cargo Nord)','federal_care','Land NÖ / Flughafen Wien AG / Rotes Kreuz NÖ',48.1246,16.5405,'Container-only facility for ~400 asylum seekers on the Cargo Nord site next to Vienna International Airport (VIE), near the B9'],
+    ['AT','Containerdorf Kufstein (Münchner Straße)','federal_care','Land Tirol',47.5786,12.1650,'Container village for up to 150 asylum seekers, Kufstein, Tyrol'],
+    ['AT','Containerdorf Innsbruck-West','federal_care','Land Tirol',47.2600,11.3400,'Planned container village in the west of Innsbruck, Tyrol'],
+    ['AT','Containerdorf Potzneusiedl (A6 Rastplatz)','federal_care','BMI / Arbeiter Samariter Bund',48.0230,16.9560,'Federal container facility on the A6 rest-stop parking lot, Burgenland'],
+  ];
+  const tx = db.transaction(rows => rows.forEach(r => ins.run(...r)));
+  tx(at);
+}
+
+export function sha256(s) { return crypto.createHash('sha256').update(s).digest('hex'); }
+
+export function appendEvent(e) {
+  const last = db.prepare('SELECT hash FROM events WHERE anon_id=? ORDER BY seq DESC LIMIT 1')
+    .get(e.anon_id);
+  const prev_hash = last ? last.hash : 'GENESIS';
+  const ts = new Date().toISOString();
+  const payload = JSON.stringify({
+    anon_id: e.anon_id, ts, kind: e.kind, status: e.status ?? null,
+    center_id: e.center_id ?? null, lat: e.lat ?? null, lon: e.lon ?? null,
+    note: e.note ?? null, doc_name: e.doc_name ?? null,
+  });
+  const hash = sha256(prev_hash + payload);
+  db.prepare(`INSERT INTO events
+    (anon_id,ts,kind,status,center_id,lat,lon,note,doc_name,doc_mime,doc_blob,prev_hash,hash)
+    VALUES (@anon_id,@ts,@kind,@status,@center_id,@lat,@lon,@note,@doc_name,@doc_mime,@doc_blob,@prev_hash,@hash)`)
+    .run({
+      anon_id: e.anon_id, ts, kind: e.kind, status: e.status ?? null,
+      center_id: e.center_id ?? null, lat: e.lat ?? null, lon: e.lon ?? null,
+      note: e.note ?? null, doc_name: e.doc_name ?? null, doc_mime: e.doc_mime ?? null,
+      doc_blob: e.doc_blob ?? null, prev_hash, hash,
+    });
+  return { ts, hash };
+}
+
+export default db;

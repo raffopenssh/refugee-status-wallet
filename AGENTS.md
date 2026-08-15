@@ -172,3 +172,24 @@ curl -s localhost:8787/api/audit/<ANON_ID>   # chain_intact must be true
 - Vite `allowedHosts` must include `refugeestatus.exe.xyz` (see `web/vite.config.ts`).
 - Dev server binds 0.0.0.0:8000; API deliberately binds 127.0.0.1 only.
 - For production, replace the Vite dev service with `npm run build` + static serving.
+- **Saving files** (`web/src/save.ts`): never reach for `navigator.share` first.
+  Android gets a real download (`<a download>` → /Download, visible in Files and
+  Gallery); iOS/Safari gets the share sheet because it is the only route to
+  Photos. "Send to someone" is a separate button, so nobody accidentally chats
+  their recovery key to a stranger. QR images are saved as a small poster
+  (`qrCardPng`: site, purpose, ID, "your PIN is not on this picture"), never a
+  bare code. Authenticated files (`/api/export`, `calendar.ics`) are fetched
+  with `X-Case-Token` and saved as blobs — never `window.open(...?token=)`.
+- **Check-in feedback**: the button is always "Check in" (`t.checkin`), shows a
+  spinner while sending, and produces a `Receipt` — drawn tick, what was
+  recorded, when, and "nothing else to do". The offline branch gets the same
+  receipt in the warn colour. `appendEvent` returns `seq`; the history card is
+  loaded on open (no "Load" button), newest-first, and marks that row `justNow`.
+  Event kinds and server-written notes are translated for display
+  (`eventLabel`/`eventNote`) — the stored chain text is never rewritten.
+- **GPS toggle**: `Toggle` component, on by default, opt-out persisted in
+  `localStorage.gps_off`. It says what is on and what off costs. Do not turn it
+  back into a checkbox.
+- **First-run `HowCard`**: three steps, of which step 2 (check in) is marked as
+  repeating — the single thing users get wrong. Shown until the second check-in,
+  reopenable via "?" in the case header.

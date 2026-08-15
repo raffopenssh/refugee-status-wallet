@@ -101,7 +101,21 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   opposing party can recompute every hash without this codebase. A test follows
   that recipe literally — keep them in sync with `appendEvent` in `server/db.js`.
 - IDs use a confusion-free alphabet (no 0/O/1/I/L).
-- i18n in `web/src/i18n.ts` (en, de, ar, fa, so, ps, fr, uk); RTL handled via `dir`.
+- **i18n**: one flat JSON file per language in `web/src/locales/`, wired up by
+  `web/src/i18n.ts`. English (`en.json`) is the source of truth: its keys define
+  the `Keys`/`Strings` type and any key a language is missing falls back to the
+  English string, so a half-translated file never renders a blank button. The
+  14 languages follow the BMI asylum statistics for Austria plus the country's
+  own: en, de, ar, fa (Farsi/Dari), ps, ckb (Sorani), ku (Kurmanji), tr, ru, uk,
+  so, hi, pa, fr. RTL (`ar`, `fa`, `ps`, `ckb`) via `dir`; `LANG_ALIAS` maps
+  prs/pes→fa, kmr→ku, sdh→ckb, pnb→pa, ur→hi. The rotating mission statement
+  lives in the same files under `why`.
+  **Nothing user-visible may be hardcoded in a component** — that includes
+  aria-labels, the alpha banner, print-sheet headings and the safeguard list.
+  Server errors carry a stable machine `code` next to their English `error`
+  text; the client renders `t['e_' + code]` via `errMsg()`, so new API errors
+  need an `e_<code>` entry in every locale. The long prose pages
+  (`About.tsx`, `Legal.tsx`) stay DE/EN only, by design.
 - Centers seeded in `server/db.js` (Austria: reception, detention/PAZ,
   federal care incl. container-only facilities). Add countries there; anything
   missing can also be proposed from the app (see facility notes above).

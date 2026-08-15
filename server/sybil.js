@@ -164,9 +164,9 @@ export function solvePow(challenge, bits) { // used by tests and tooling
 export function checkPow(challenge, nonce) {
   if (POW_BASE <= 0) return { ok: true, bits: 0 };
   const c = challenges.get(String(challenge));
-  if (!c || c.exp < Date.now()) return { ok: false, error: 'challenge expired, ask for a new one' };
+  if (!c || c.exp < Date.now()) return { ok: false, error: 'challenge expired, ask for a new one', code: 'challenge_expired_ask_for_a_new_one' };
   const h = crypto.createHash('sha256').update(`${challenge}:${nonce}`).digest();
-  if (leadingZeroBits(h) < c.bits) return { ok: false, error: 'invalid proof of work' };
+  if (leadingZeroBits(h) < c.bits) return { ok: false, error: 'invalid proof of work', code: 'invalid_proof_of_work' };
   challenges.delete(String(challenge));
   return { ok: true, bits: c.bits };
 }

@@ -80,9 +80,9 @@ function staffAuth(req) {
 // organisations (delegation) and revoke keys. Nothing here touches case data.
 app.post('/api/staff/keys', (req, res) => {
   const s = staffAuth(req);
-  if (!s) return res.status(401).json({ error: 'staff key required' });
+  if (!s) return res.status(401).json({ error: 'staff key required', code: 'staff_key_required' });
   const label = String(req.body?.label || '').slice(0, 120);
-  if (!label) return res.status(400).json({ error: 'label required' });
+  if (!label) return res.status(400).json({ error: 'label required', code: 'label_required' });
   const key = 'STAFF-' + crypto.randomBytes(18).toString('base64url');
   db.prepare('INSERT INTO staff_keys (key_hash, label, created_at) VALUES (?,?,?)')
     .run(sha256(key), label, new Date().toISOString());
@@ -90,16 +90,16 @@ app.post('/api/staff/keys', (req, res) => {
 });
 app.get('/api/staff/keys', (req, res) => {
   const s = staffAuth(req);
-  if (!s) return res.status(401).json({ error: 'staff key required' });
+  if (!s) return res.status(401).json({ error: 'staff key required', code: 'staff_key_required' });
   res.json(db.prepare('SELECT id, label, created_at, revoked FROM staff_keys ORDER BY id').all());
 });
 app.post('/api/staff/keys/revoke', (req, res) => {
   const s = staffAuth(req);
-  if (!s) return res.status(401).json({ error: 'staff key required' });
+  if (!s) return res.status(401).json({ error: 'staff key required', code: 'staff_key_required' });
   const id = Number(req.body?.id);
-  if (id === s.id) return res.status(400).json({ error: 'cannot revoke the key you are using' });
+  if (id === s.id) return res.status(400).json({ error: 'cannot revoke the key you are using', code: 'cannot_revoke_the_key_you_are_using' });
   const r = db.prepare('UPDATE staff_keys SET revoked=1 WHERE id=?').run(id);
-  if (!r.changes) return res.status(404).json({ error: 'unknown key id' });
+  if (!r.changes) return res.status(404).json({ error: 'unknown key id', code: 'unknown_key_id' });
   res.json({ ok: true });
 });
 
@@ -144,9 +144,9 @@ const anchorOf = req => req.headers['x-device'] || req.body?.device || null;
 app.get('/api/pow', (req, res) => res.json(issueChallenge(req.ip, anchorOf(req))));
 
 app.post('/api/register', (req, res) => {
-  if (rateLimited(req.ip)) return res.status(429).json({ error: 'too many registrations, try again later' });
+  if (rateLimited(req.ip)) return res.status(429).json({ error: 'too many registrations, try again later', code: 'too_many_registrations_try_again_later' });
   const pow = checkPow(req.body?.challenge, req.body?.nonce);
-  if (!pow.ok) return res.status(400).json({ error: pow.error, need_pow: true });
+  if (!pow.ok) return res.status(400).json({ error: pow.error, code: pow.code, need_pow: true });
   const anon_id = randId();
   const token = crypto.randomBytes(24).toString('base64url');
   // rejoin key: goes into the personal link / QR code. Alone it is useless —
@@ -173,8 +173,8 @@ app.post('/api/register', (req, res) => {
 const batchHits = new Map();
 app.post('/api/invites', (req, res) => {
   const staff = staffAuth(req);
-  if (!staff) return res.status(401).json({ error: 'staff key required' });
-  if (rateLimited(req.ip, 10, 3600_000, batchHits)) return res.status(429).json({ error: 'too many batches, try again later' });
+  if (!staff) return res.status(401).json({ error: 'staff key required', code: 'staff_key_required' });
+  if (rateLimited(req.ip, 10, 3600_000, batchHits)) return res.status(429).json({ error: 'too many batches, try again later', code: 'too_many_batches_try_again_later' });
   const count = Math.min(Math.max(Number(req.body?.count) || 20, 1), 200);
   const label = String(req.body?.label || '').slice(0, 120) || null;
   const batch_id = randId(2, 4, 'BATCH');
@@ -199,7 +199,7 @@ app.post('/api/invites', (req, res) => {
 app.get('/api/invites/:batchId', (req, res) => {
   const rows = db.prepare(`SELECT idx, label, created_at, claimed_at FROM invites
     WHERE batch_id=? ORDER BY idx`).all(req.params.batchId);
-  if (!rows.length) return res.status(404).json({ error: 'unknown batch' });
+  if (!rows.length) return res.status(404).json({ error: 'unknown batch', code: 'unknown_batch' });
   res.json({
     batch_id: req.params.batchId,
     label: rows[0].label,
@@ -213,19 +213,19 @@ app.get('/api/invites/:batchId', (req, res) => {
 // Check an invite key without consuming it (frontend shows claim vs rejoin UI).
 app.get('/api/invite/:key', (req, res) => {
   const row = db.prepare('SELECT claimed_at FROM invites WHERE key_hash=?').get(sha256(req.params.key));
-  if (!row) return res.status(404).json({ error: 'unknown invite' });
+  if (!row) return res.status(404).json({ error: 'unknown invite', code: 'unknown_invite' });
   res.json({ claimed: !!row.claimed_at });
 });
 
 // Claim: invite key + chosen PIN -> new case. The printed QR stays the rejoin QR.
 app.post('/api/invite/claim', (req, res) => {
   const { key, pin: rawPin } = req.body || {};
-  if (!key) return res.status(400).json({ error: 'key required' });
+  if (!key) return res.status(400).json({ error: 'key required', code: 'key_required' });
   const kh = sha256(String(key));
   const inv = db.prepare('SELECT claimed_at FROM invites WHERE key_hash=?').get(kh);
-  if (!inv) return res.status(404).json({ error: 'unknown invite' });
-  if (inv.claimed_at) return res.status(409).json({ error: 'invite already used' });
-  if (rateLimited(req.ip)) return res.status(429).json({ error: 'too many registrations, try again later' });
+  if (!inv) return res.status(404).json({ error: 'unknown invite', code: 'unknown_invite' });
+  if (inv.claimed_at) return res.status(409).json({ error: 'invite already used', code: 'invite_already_used' });
+  if (rateLimited(req.ip)) return res.status(429).json({ error: 'too many registrations, try again later', code: 'too_many_registrations_try_again_later' });
   const anon_id = randId();
   const token = crypto.randomBytes(24).toString('base64url');
   const pin = /^\d{6}$/.test(String(rawPin || '')) ? String(rawPin) : newPin();
@@ -250,16 +250,16 @@ const pinFails = new Map(); // rejoin_hash -> { n, until }
 const joinHits = new Map(); // anon_id -> family join attempts
 app.post('/api/rejoin', (req, res) => {
   const { key, pin } = req.body || {};
-  if (!key || !/^\d{5,6}$/.test(String(pin || ''))) return res.status(400).json({ error: 'key and 6-digit pin required' });
+  if (!key || !/^\d{5,6}$/.test(String(pin || ''))) return res.status(400).json({ error: 'key and 6-digit pin required', code: 'key_and_6_digit_pin_required' });
   const rh = sha256(String(key));
   const f = pinFails.get(rh);
-  if (f && f.n >= 5 && Date.now() < f.until) return res.status(429).json({ error: 'locked', retry_after_s: Math.ceil((f.until - Date.now()) / 1000) });
+  if (f && f.n >= 5 && Date.now() < f.until) return res.status(429).json({ error: 'locked', code: 'locked', retry_after_s: Math.ceil((f.until - Date.now()) / 1000) });
   const row = db.prepare('SELECT anon_id, pin_hash FROM cases WHERE rejoin_hash=?').get(rh);
   if (!row || !verifyPin(pin, row.pin_hash)) {
     const cur = pinFails.get(rh) || { n: 0, until: 0 };
     cur.n += 1; cur.until = Date.now() + 15 * 60_000;
     pinFails.set(rh, cur);
-    return res.status(401).json({ error: 'wrong pin or link', attempts_left: Math.max(0, 5 - cur.n) });
+    return res.status(401).json({ error: 'wrong pin or link', code: 'wrong_pin_or_link', attempts_left: Math.max(0, 5 - cur.n) });
   }
   pinFails.delete(rh);
   const token = crypto.randomBytes(24).toString('base64url');
@@ -274,10 +274,10 @@ app.post('/api/rejoin', (req, res) => {
 // "My case" behaves exactly as the start hint promises (device/QR + PIN).
 app.post('/api/unlock', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const k = 'unlock:' + anon_id;
   const f = pinFails.get(k);
-  if (f && f.n >= 5 && Date.now() < f.until) return res.status(429).json({ error: 'locked', retry_after_s: Math.ceil((f.until - Date.now()) / 1000) });
+  if (f && f.n >= 5 && Date.now() < f.until) return res.status(429).json({ error: 'locked', code: 'locked', retry_after_s: Math.ceil((f.until - Date.now()) / 1000) });
   const row = db.prepare('SELECT pin_hash FROM cases WHERE anon_id=?').get(anon_id);
   // Cases created before PINs existed have no pin_hash: they stay openable and
   // the UI nudges the owner to set one.
@@ -286,7 +286,7 @@ app.post('/api/unlock', (req, res) => {
     const cur = pinFails.get(k) || { n: 0, until: 0 };
     cur.n += 1; cur.until = Date.now() + 15 * 60_000;
     pinFails.set(k, cur);
-    return res.status(401).json({ error: 'wrong pin', attempts_left: Math.max(0, 5 - cur.n) });
+    return res.status(401).json({ error: 'wrong pin', code: 'wrong_pin', attempts_left: Math.max(0, 5 - cur.n) });
   }
   pinFails.delete(k);
   res.json({ ok: true, trust: trustOf(anon_id) });
@@ -298,7 +298,7 @@ app.post('/api/unlock', (req, res) => {
 // Pass { new_link: true } to rotate the link too (lost/stolen screenshot).
 app.post('/api/pin', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const pin = /^\d{6}$/.test(String(req.body?.pin || '')) ? String(req.body.pin) : newPin();
   if (req.body?.new_link === true) {
     const rejoin_key = crypto.randomBytes(12).toString('base64url');
@@ -315,7 +315,7 @@ app.post('/api/pin', (req, res) => {
 // --- Check-in: timestamp + GPS + optional center + status + note ---
 app.post('/api/checkin', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const { status, center_id, lat, lon, note } = req.body;
   const r = appendEvent({ anon_id, kind: 'checkin', status, center_id, lat, lon, note });
   res.json({ ok: true, ...r });
@@ -336,11 +336,11 @@ function classifyDoc(name = '') {
 }
 app.post('/api/document', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const { name, mime, data, doc_type } = req.body;
-  if (!name || !data) return res.status(400).json({ error: 'name and data required' });
+  if (!name || !data) return res.status(400).json({ error: 'name and data required', code: 'name_and_data_required' });
   const blob = Buffer.from(data, 'base64');
-  if (blob.length > 5 * 1024 * 1024) return res.status(413).json({ error: 'max 5MB' });
+  if (blob.length > 5 * 1024 * 1024) return res.status(413).json({ error: 'max 5MB', code: 'max_5mb' });
   const type = DOC_TYPES.includes(doc_type) ? doc_type : classifyDoc(name);
   // encrypted at rest: AES-256-GCM with a per-case key (HKDF of server master key)
   const r = appendEvent({ anon_id, kind: 'document', doc_name: name, doc_mime: mime, doc_blob: encryptDoc(anon_id, blob), doc_type: type });
@@ -350,7 +350,7 @@ app.post('/api/document', (req, res) => {
 // --- Consent: refugee generates a share code for an NGO (default 30 days) ---
 app.post('/api/consent', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const code = randId(2, 4, 'SHARE');
   const created_at = new Date().toISOString();
   const days = Math.min(Number(req.body?.days) || 30, 365);
@@ -415,7 +415,7 @@ app.get('/api/public/:anonId', (req, res) => {
     SELECT e.ts, e.kind, e.status, ct.name AS center
     FROM events e LEFT JOIN centers ct ON ct.id=e.center_id
     WHERE e.anon_id=? ORDER BY e.seq`).all(req.params.anonId);
-  if (!events.length) return res.status(404).json({ error: 'unknown id' });
+  if (!events.length) return res.status(404).json({ error: 'unknown id', code: 'unknown_id' });
   res.json({ anon_id: req.params.anonId, events });
 });
 
@@ -466,7 +466,7 @@ app.get('/api/centers', (req, res) => {
 // can say "you seem to be at X" and still offer alternatives.
 app.get('/api/centers/near', (req, res) => {
   const lat = Number(req.query.lat), lon = Number(req.query.lon);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return res.status(400).json({ error: 'lat and lon required' });
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return res.status(400).json({ error: 'lat and lon required', code: 'lat_and_lon_required' });
   const rows = listCenters(lat, lon).filter(r => r.distance_m != null);
   const near = rows.filter(r => r.distance_m <= MATCH_M);
   res.json({
@@ -484,14 +484,14 @@ app.get('/api/centers/near', (req, res) => {
 // RS_CENTER_CONFIRMS people confirm it from the same place.
 app.post('/api/centers/propose', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const name = String(req.body?.name || '').trim().slice(0, 120);
-  if (name.length < 3) return res.status(400).json({ error: 'name required' });
+  if (name.length < 3) return res.status(400).json({ error: 'name required', code: 'name_required' });
   const type = CENTER_TYPES.includes(req.body?.type) ? req.body.type : 'other';
   const country = String(req.body?.country || 'AT').toUpperCase().slice(0, 2);
   const lat = Number(req.body?.lat), lon = Number(req.body?.lon);
   const hasGps = Number.isFinite(lat) && Number.isFinite(lon);
-  if (!hasGps) return res.status(400).json({ error: 'gps position required to propose a facility' });
+  if (!hasGps) return res.status(400).json({ error: 'gps position required to propose a facility', code: 'gps_position_required_to_propose_a_facility' });
   // Don't create near-duplicates: if something with a similar name is already
   // within the match radius, hand that back instead.
   const dup = listCenters(lat, lon).find(r =>
@@ -501,7 +501,7 @@ app.post('/api/centers/propose', (req, res) => {
   // rate limit: 3 proposals per case per day, no more
   const since = new Date(Date.now() - 864e5).toISOString();
   const mine = db.prepare("SELECT COUNT(*) c FROM events WHERE anon_id=? AND kind='center_proposed' AND ts > ?").get(anon_id, since).c;
-  if (mine >= 3) return res.status(429).json({ error: 'too many proposals today' });
+  if (mine >= 3) return res.status(429).json({ error: 'too many proposals today', code: 'too_many_proposals_today' });
 
   const info = db.prepare(`INSERT INTO centers (country,name,type,operator,lat,lon,notes,status,created_at)
     VALUES (?,?,?,?,?,?,?, 'proposed', ?)`)
@@ -520,13 +520,13 @@ app.post('/api/centers/propose', (req, res) => {
 // (their GPS must fall inside the match radius) and has not confirmed before.
 app.post('/api/centers/:id/confirm', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const c = db.prepare('SELECT * FROM centers WHERE id=?').get(Number(req.params.id));
-  if (!c) return res.status(404).json({ error: 'unknown facility' });
+  if (!c) return res.status(404).json({ error: 'unknown facility', code: 'unknown_facility' });
   const lat = Number(req.body?.lat), lon = Number(req.body?.lon);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return res.status(400).json({ error: 'gps position required' });
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return res.status(400).json({ error: 'gps position required', code: 'gps_position_required' });
   if (c.lat == null || distM(lat, lon, c.lat, c.lon) > MATCH_M)
-    return res.status(400).json({ error: 'you are not at this facility' });
+    return res.status(400).json({ error: 'you are not at this facility', code: 'you_are_not_at_this_facility' });
   db.prepare('INSERT OR IGNORE INTO center_confirmations (center_id, voter_hash, ts) VALUES (?,?,?)')
     .run(c.id, sha256(c.id + '|' + anon_id), new Date().toISOString());
   const n = db.prepare('SELECT COUNT(*) c FROM center_confirmations WHERE center_id=?').get(c.id).c;
@@ -537,11 +537,11 @@ app.post('/api/centers/:id/confirm', (req, res) => {
 
 // Staff can confirm or reject a proposal outright.
 app.post('/api/centers/:id/review', (req, res) => {
-  if (!staffAuth(req)) return res.status(401).json({ error: 'staff key required' });
+  if (!staffAuth(req)) return res.status(401).json({ error: 'staff key required', code: 'staff_key_required' });
   const id = Number(req.params.id);
   const approve = req.body?.approve !== false;
   const c = db.prepare('SELECT id, status FROM centers WHERE id=?').get(id);
-  if (!c) return res.status(404).json({ error: 'unknown facility' });
+  if (!c) return res.status(404).json({ error: 'unknown facility', code: 'unknown_facility' });
   db.prepare('UPDATE centers SET status=? WHERE id=?').run(approve ? 'confirmed' : 'rejected', id);
   res.json({ ok: true, id, status: approve ? 'confirmed' : 'rejected' });
 });
@@ -579,7 +579,7 @@ app.get('/api/case/:anonId', (req, res) => {
     const a = consentAccess(req, req.params.anonId, 'case');
     if (a) { anon_id = a; via = 'consent'; }
   }
-  if (!anon_id) return res.status(403).json({ error: 'permission required (token or share code)' });
+  if (!anon_id) return res.status(403).json({ error: 'permission required (token or share code)', code: 'permission_required_token_or_share_code' });
   const events = db.prepare(`
     SELECT e.seq, e.ts, e.kind, e.status, e.lat, e.lon, e.note, e.doc_name, e.doc_type, e.prev_hash, e.hash,
            ct.name AS center
@@ -592,13 +592,13 @@ app.get('/api/case/:anonId', (req, res) => {
 app.get('/api/case/:anonId/doc/:seq', (req, res) => {
   let anon_id = auth(req);
   if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'document');
-  if (!anon_id) return res.status(403).json({ error: 'permission required' });
+  if (!anon_id) return res.status(403).json({ error: 'permission required', code: 'permission_required' });
   const d = db.prepare('SELECT doc_name, doc_mime, doc_blob FROM events WHERE seq=? AND anon_id=? AND kind=\'document\'')
     .get(req.params.seq, anon_id);
-  if (!d) return res.status(404).json({ error: 'not found' });
+  if (!d) return res.status(404).json({ error: 'not found', code: 'not_found' });
   let blob;
   try { blob = decryptDoc(anon_id, d.doc_blob); } // handles legacy plaintext rows too
-  catch { return res.status(500).json({ error: 'document cannot be decrypted (key mismatch)' }); }
+  catch { return res.status(500).json({ error: 'document cannot be decrypted (key mismatch)', code: 'document_cannot_be_decrypted_key_mismatch' }); }
   res.setHeader('Content-Type', d.doc_mime || 'application/octet-stream');
   res.setHeader('Content-Disposition', `attachment; filename="${d.doc_name}"`);
   res.send(blob);
@@ -607,7 +607,7 @@ app.get('/api/case/:anonId/doc/:seq', (req, res) => {
 // --- Consent management: list + revoke (owner only) ---
 app.get('/api/consents/:anonId', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const consents = db.prepare('SELECT code, created_at, expires_at, revoked FROM consents WHERE anon_id=? ORDER BY created_at DESC').all(anon_id);
   const accesses = db.prepare('SELECT code, ts, action FROM access_log WHERE anon_id=? ORDER BY ts DESC LIMIT 200').all(anon_id);
   res.json({ consents, accesses });
@@ -615,10 +615,10 @@ app.get('/api/consents/:anonId', (req, res) => {
 
 app.post('/api/consent/revoke', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const r = db.prepare('UPDATE consents SET revoked=1 WHERE code=? AND anon_id=?')
     .run(String(req.body?.code || ''), anon_id);
-  if (!r.changes) return res.status(404).json({ error: 'unknown code' });
+  if (!r.changes) return res.status(404).json({ error: 'unknown code', code: 'unknown_code' });
   appendEvent({ anon_id, kind: 'consent', note: `share code ${req.body.code} revoked` });
   res.json({ ok: true });
 });
@@ -627,7 +627,7 @@ app.post('/api/consent/revoke', (req, res) => {
 app.get('/api/export/:anonId', (req, res) => {
   let anon_id = auth(req);
   if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'export');
-  if (!anon_id) return res.status(403).json({ error: 'permission required' });
+  if (!anon_id) return res.status(403).json({ error: 'permission required', code: 'permission_required' });
   const events = db.prepare(`
     SELECT e.seq, e.ts, e.kind, e.status, e.center_id, e.lat, e.lon, e.note, e.doc_name, e.doc_type, e.prev_hash, e.hash, ct.name AS center
     FROM events e LEFT JOIN centers ct ON ct.id=e.center_id WHERE e.anon_id=? ORDER BY e.seq`).all(anon_id);
@@ -738,7 +738,7 @@ app.get('/api/legalaid', (req, res) => res.json(LEGAL_AID[req.query.country || '
 // --- GDPR erasure: owner wipes private data; tombstone kept for audit ---
 app.post('/api/erase', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const tx = db.transaction(() => {
     db.prepare(`UPDATE events SET lat=NULL, lon=NULL, note=NULL, doc_name=NULL, doc_mime=NULL, doc_blob=NULL, doc_type=NULL WHERE anon_id=?`).run(anon_id);
     // Appointment titles are free text people write themselves ("BFA interview",
@@ -790,9 +790,9 @@ app.get('/api/stats.csv', (_req, res) => {
 // Owner manages; NGO with consent can view. Creation is also chained as an event.
 app.post('/api/appointment', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const { due_ts, title } = req.body || {};
-  if (!due_ts || !title || isNaN(Date.parse(due_ts))) return res.status(400).json({ error: 'due_ts (ISO) and title required' });
+  if (!due_ts || !title || isNaN(Date.parse(due_ts))) return res.status(400).json({ error: 'due_ts (ISO) and title required', code: 'due_ts_iso_and_title_required' });
   db.prepare('INSERT INTO appointments (anon_id, due_ts, title, created_at) VALUES (?,?,?,?)')
     .run(anon_id, due_ts, String(title).slice(0, 200), new Date().toISOString());
   appendEvent({ anon_id, kind: 'appointment', note: `${title} due ${due_ts}` });
@@ -801,7 +801,7 @@ app.post('/api/appointment', (req, res) => {
 
 app.post('/api/appointment/done', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   db.prepare('UPDATE appointments SET done=1 WHERE id=? AND anon_id=?').run(Number(req.body?.id), anon_id);
   res.json({ ok: true });
 });
@@ -809,7 +809,7 @@ app.post('/api/appointment/done', (req, res) => {
 app.get('/api/appointments/:anonId', (req, res) => {
   let anon_id = auth(req);
   if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'appointments');
-  if (!anon_id) return res.status(403).json({ error: 'permission required' });
+  if (!anon_id) return res.status(403).json({ error: 'permission required', code: 'permission_required' });
   res.json(db.prepare('SELECT id, due_ts, title, done, created_at FROM appointments WHERE anon_id=? ORDER BY due_ts').all(anon_id));
 });
 
@@ -819,7 +819,7 @@ app.get('/api/appointments/:anonId', (req, res) => {
 app.get('/api/appointments/:anonId/calendar.ics', (req, res) => {
   let anon_id = auth(req);
   if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'calendar');
-  if (!anon_id) return res.status(403).json({ error: 'permission required' });
+  if (!anon_id) return res.status(403).json({ error: 'permission required', code: 'permission_required' });
   const appts = db.prepare('SELECT id, due_ts, title, done FROM appointments WHERE anon_id=? AND done=0 ORDER BY due_ts').all(anon_id);
   const icsDate = iso => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const esc = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
@@ -856,7 +856,7 @@ app.get('/api/appointments/:anonId/calendar.ics', (req, res) => {
 // network access. No GPS, notes or documents are included.
 app.get('/api/proof/:anonId', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const head = db.prepare('SELECT seq, ts, hash FROM events WHERE anon_id=? ORDER BY seq DESC LIMIT 1').get(anon_id);
   const st = db.prepare(`SELECT e.ts, e.status, ct.name center FROM events e
     LEFT JOIN centers ct ON ct.id=e.center_id
@@ -879,7 +879,7 @@ app.get('/api/proof-key', (_req, res) => {
 app.post('/api/proof/verify', (req, res) => {
   const p = String(req.body?.proof || '');
   const m = p.match(/^rsp1\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/);
-  if (!m) return res.status(400).json({ valid: false, error: 'malformed proof' });
+  if (!m) return res.status(400).json({ valid: false, error: 'malformed proof', code: 'malformed_proof' });
   const pub = crypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: SIGN_PUB_RAW }, format: 'jwk' });
   const valid = crypto.verify(null, Buffer.from(`rsp1.${m[1]}`), pub, Buffer.from(m[2], 'base64url'));
   let payload = null;
@@ -895,13 +895,13 @@ app.post('/api/proof/verify', (req, res) => {
 // capped, and membership never lifts anyone's trust tier.
 app.get('/api/family/:anonId', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   res.json(family.view(anon_id) || { household_id: null, members: [] });
 });
 
 app.post('/api/family/create', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const r = family.create(anon_id);
   if (r.error) return res.status(400).json(r);
   res.json(family.view(anon_id));
@@ -909,7 +909,7 @@ app.post('/api/family/create', (req, res) => {
 
 app.post('/api/family/code', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const r = family.issueCode(anon_id);
   if (r.error) return res.status(400).json(r);
   res.json(r);
@@ -917,10 +917,10 @@ app.post('/api/family/code', (req, res) => {
 
 app.post('/api/family/join', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   // Guessing a 6-character code is throttled hard: a smuggler must not be able
   // to brute-force their way into a stranger's household.
-  if (rateLimited(anon_id, 5, 3600_000, joinHits)) return res.status(429).json({ error: 'too many attempts, try again later' });
+  if (rateLimited(anon_id, 5, 3600_000, joinHits)) return res.status(429).json({ error: 'too many attempts, try again later', code: 'too_many_attempts_try_again_later' });
   const r = family.join(anon_id, req.body?.code);
   if (r.error) return res.status(400).json(r);
   res.json(r);
@@ -928,7 +928,7 @@ app.post('/api/family/join', (req, res) => {
 
 app.post('/api/family/leave', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const r = family.leave(anon_id);
   if (r.error) return res.status(400).json(r);
   res.json(r);
@@ -939,9 +939,9 @@ app.post('/api/family/leave', (req, res) => {
 // work is paid again, so this is not a cheaper way to make cases.
 app.post('/api/family/dependent', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const pow = checkPow(req.body?.challenge, req.body?.nonce);
-  if (!pow.ok) return res.status(400).json({ error: pow.error, need_pow: true });
+  if (!pow.ok) return res.status(400).json({ error: pow.error, code: pow.code, need_pow: true });
   if (!family.membership(anon_id)) family.create(anon_id);
   const child = randId();
   const token = crypto.randomBytes(24).toString('base64url');
@@ -963,9 +963,9 @@ app.post('/api/family/dependent', (req, res) => {
 // guardian-made, so the record never claims the child did it itself.
 app.post('/api/family/checkin', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const child = String(req.body?.child || '');
-  if (!family.guards(anon_id, child)) return res.status(403).json({ error: 'not your dependent' });
+  if (!family.guards(anon_id, child)) return res.status(403).json({ error: 'not your dependent', code: 'not_your_dependent' });
   const { status, center_id, lat, lon } = req.body;
   const r = appendEvent({ anon_id: child, kind: 'checkin', status, center_id, lat, lon, note: 'by guardian' });
   res.json({ ok: true, ...r });
@@ -975,9 +975,9 @@ app.post('/api/family/checkin', (req, res) => {
 // does not learn, guardianship dropped, and the guardian cannot undo it.
 app.post('/api/family/release', (req, res) => {
   const anon_id = auth(req);
-  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const child = String(req.body?.child || '');
-  if (!family.guards(anon_id, child)) return res.status(403).json({ error: 'not your dependent' });
+  if (!family.guards(anon_id, child)) return res.status(403).json({ error: 'not your dependent', code: 'not_your_dependent' });
   const token = crypto.randomBytes(24).toString('base64url');
   const rejoin_key = crypto.randomBytes(12).toString('base64url');
   const pin = newPin();
@@ -990,7 +990,7 @@ app.post('/api/family/release', (req, res) => {
 app.get('/api/audit/:anonId', (req, res) => {
   const events = db.prepare('SELECT seq, ts, kind, prev_hash, hash FROM events WHERE anon_id=? ORDER BY seq')
     .all(req.params.anonId);
-  if (!events.length) return res.status(404).json({ error: 'unknown id' });
+  if (!events.length) return res.status(404).json({ error: 'unknown id', code: 'unknown_id' });
   let ok = events[0].prev_hash === 'GENESIS';
   for (let i = 1; i < events.length; i++) if (events[i].prev_hash !== events[i-1].hash) ok = false;
   res.json({ anon_id: req.params.anonId, chain_intact: ok, trust: trustOf(req.params.anonId), events });

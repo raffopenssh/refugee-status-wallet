@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, Fragment, type ReactNode } from '
 import Legal from './Legal';
 import About from './About';
 import { QRCodeSVG } from 'qrcode.react';
-import { LANGS, RTL, T, WHY, type Lang } from './i18n';
+import { LANGS, RTL, T, WHY, type Lang, type Strings } from './i18n';
 import { decodeQrFile, scanCamera, parseRejoin } from './qr';
 import { enqueue, flushQueue, getQueue } from './offline';
 import { verifyProof, type ProofPayload } from './proof';
@@ -118,6 +118,14 @@ function Donut({ data, size = 132 }: { data: { key: string; n: number; color: st
   );
 }
 
+// Server errors carry a stable machine `code` next to the English developer
+// text. The code is what gets translated (`e_<code>` in the locale files); the
+// English text is only the fallback for a server that is newer than the app.
+function errMsg(t: Record<string, string>, d: any): string {
+  if (!d) return t.e_not_found;
+  return t['e_' + d.code] || d.error || t.e_not_found;
+}
+
 // Human labels for the event kinds. The history is the main surface now, so
 // raw column values like "registered" or "appointment" must not leak into it.
 function eventLabel(e: any, t: Record<string, string>) {
@@ -222,7 +230,13 @@ function Receipt({ t, entry, queued, onClose }: {
 //   3. navigator.languages, matched by BCP-47 language subtag so that
 //      de-AT, ar-SY, fa-AF, uk-UA etc. resolve correctly; close variants
 //      are aliased (Dari prs -> fa).
-const LANG_ALIAS: Record<string, Lang> = { prs: 'fa', pes: 'fa' };
+// Dari (prs) and Western Farsi (pes) are one file here; Kurdish arrives under
+// several tags (kmr/ku Kurmanji, ckb/sdh Sorani) and `ku` alone is ambiguous —
+// it stays Kurmanji because that is the Latin-script variant most speakers in
+// Austria read. Urdu speakers are pointed at Hindi rather than at English.
+const LANG_ALIAS: Record<string, Lang> = {
+  prs: 'fa', pes: 'fa', kmr: 'ku', sdh: 'ckb', ckb: 'ckb', pnb: 'pa', ur: 'hi',
+};
 function detectLang(): Lang {
   const url = new URLSearchParams(location.search).get('lang');
   if (url && url in LANGS) return url as Lang;
@@ -279,7 +293,7 @@ export default function App() {
 
   return (
     <div className="wrap" dir={RTL.includes(lang) ? 'rtl' : 'ltr'}>
-      <div className="alpha">ALPHA — early test version. Do not rely on this alone in legal matters. / Frühe Testversion — keine alleinige Grundlage für rechtliche Schritte.</div>
+      <div className="alpha">{t.alphaNote}</div>
       {!online && <div className="offline-banner">{t.offline}{getQueue().length ? ` (${getQueue().length})` : ''}</div>}
       {flushed > 0 && <div className="offline-banner ok-banner">{flushed} {t.queuedSent}</div>}
       <header>
@@ -300,7 +314,7 @@ export default function App() {
           onHelper={() => { setHelperForm(true); setTab('mycase'); }}
           onDismiss={() => setHint(false)} />}
         <PublicTable t={t} lang={lang} onOpenCase={() => setTab('mycase')} hideAdd={hint} />
-        <Why lang={lang} />
+        <Why lang={lang} t={t} />
       </>}
       {tab === 'mycase' && (helper
         ? <Caseworker t={t} anonId={helper.id} share={helper.share}
@@ -355,7 +369,7 @@ function StartHint({ t, onOpen, onHelper, onDismiss }: { t: Record<string, strin
 // 5-sentence mission, gently crossfading through all languages.
 // Starts on the chosen language and dwells there longer; back/forward
 // buttons and a hold toggle (plus hover) let the reader keep up.
-function Why({ lang }: { lang: Lang }) {
+function Why({ lang, t }: { lang: Lang; t: Strings }) {
   const langs = Object.keys(WHY) as Lang[];
   const [i, setI] = useState(Math.max(0, langs.indexOf(lang)));
   const [visible, setVisible] = useState(true);
@@ -392,11 +406,11 @@ function Why({ lang }: { lang: Lang }) {
     >
       <p>{WHY[l]}</p>
       <div className="why-bar" dir="ltr">
-        <span className="why-lang">{LANGS[l]}{held || hover ? ' — paused' : ''}</span>
+        <span className="why-lang">{LANGS[l]}{held || hover ? ` — ${t.paused}` : ''}</span>
         <span className="why-controls">
-          <button type="button" aria-label="previous language" onClick={() => goTo(i - 1)}>&lsaquo;</button>
-          <button type="button" aria-pressed={held} onClick={() => setHeld(h => !h)}>{held ? 'resume' : 'hold'}</button>
-          <button type="button" aria-label="next language" onClick={() => goTo(i + 1)}>&rsaquo;</button>
+          <button type="button" aria-label={t.prevLang} onClick={() => goTo(i - 1)}>&lsaquo;</button>
+          <button type="button" aria-pressed={held} onClick={() => setHeld(h => !h)}>{held ? t.resume : t.hold}</button>
+          <button type="button" aria-label={t.nextLang} onClick={() => goTo(i + 1)}>&rsaquo;</button>
         </span>
       </div>
     </div>
@@ -955,7 +969,7 @@ function NewCase({ t, lang, onBack, onHave, onDone, onHelper }: { t: Record<stri
         body: JSON.stringify({ lang, pin: chosen, ...(pow || {}) }),
       });
       const d = await r.json();
-      if (!r.ok) { setErr(d.error || '?'); return; }
+      if (!r.ok) { setErr(errMsg(t, d)); return; }
       setRes(d); saveSession(d, d.rejoin_key);
     } catch { setErr(t.offline); } finally { setBusy(false); }
   };
@@ -1111,7 +1125,7 @@ function Rejoin({ t, presetKey, onBack, onNew, onDone }: { t: Record<string, str
           {scanning ? (
             <div className="cam-wrap">
               <video ref={videoRef} className="cam" muted />
-              <button onClick={stopCam} aria-label="close"><CloseIcon /></button>
+              <button onClick={stopCam} aria-label={t.close}><CloseIcon /></button>
             </div>
           ) : (
             <div className="btnrow rejoin-src">
@@ -1174,7 +1188,7 @@ function ClaimInvite({ t, lang, inviteKey, onRejoin, onDone }: { t: Record<strin
     });
     const d = await r.json();
     setBusy(false);
-    if (!r.ok) { setErr(d.error || '?'); if (r.status === 409) setState('used'); return; }
+    if (!r.ok) { setErr(errMsg(t, d)); if (r.status === 409) setState('used'); return; }
     saveSession(d, d.rejoin_key);
     setRes(d);
   };
@@ -1228,7 +1242,7 @@ function MyKey({ t, anonId, token, onSwitch }: { t: Record<string, string>; anon
       body: JSON.stringify({ anon_id: anonId, ...body }),
     });
     setBusy(false);
-    if (!r.ok) { setMsg((await r.json()).error || '?'); return null; }
+    if (!r.ok) { setMsg(errMsg(t, await r.json())); return null; }
     return r.json();
   };
   const changePin = async (p: string) => {
@@ -1374,7 +1388,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
     try {
       const r = await fetch('/api/checkin', { method: 'POST', headers: hdrs, body: JSON.stringify(body) });
       if (r.status === 503 && (await r.clone().json().catch(() => ({}))).error === 'offline') throw new Error('offline');
-      if (!r.ok) { setMsg((await r.json()).error); return; }
+      if (!r.ok) { setMsg(errMsg(t, await r.json())); return; }
       const d = await r.json().catch(() => ({} as any));
       bumpCheckins(); setNote('');
       setReceipt({ ...shown, ts: d.ts || new Date().toISOString(), queued: false });
@@ -1420,7 +1434,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
       <p class="mono">${link}</p>
       ${rejoinKey_ ? `<div class="pinbox">${t.pin}: _ _ _ _ _ _ — ${t.pinRemember}</div>` : ''}
       <h2>${t.appointments}</h2>
-      <table><tr><th>${t.apptTitlePh}</th><th>Date</th></tr>
+      <table><tr><th>${t.apptTitlePh}</th><th>${t.date}</th></tr>
       ${open_.map(a => `<tr><td>${a.title}</td><td>${new Date(a.due_ts).toLocaleString()}</td></tr>`).join('') || '<tr><td colspan=2>—</td></tr>'}
       </table>
       <p class="foot">${t.verify}: ${location.origin}/api/audit/${anonId}<br>${t.privacy}</p>
@@ -1434,7 +1448,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
     const b64 = btoa(new Uint8Array(buf).reduce((s, b) => s + String.fromCharCode(b), ''));
     const r = await fetch('/api/document', { method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId, name: f.name, mime: f.type, data: b64, doc_type: docType }) });
     if (r.ok) { const d = await r.json().catch(() => ({} as any)); setMsg(t.sent); setNewSeq(d.seq); loadHist(); }
-    else setMsg((await r.json()).error);
+    else setMsg(errMsg(t, await r.json()));
   };
 
   const consent = async () => {
@@ -1454,7 +1468,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
 
   const loadHist = async () => {
     const r = await fetch(`/api/case/${anonId}`, { headers: hdrs });
-    if (r.ok) setHist((await r.json()).events); else setMsg((await r.json()).error);
+    if (r.ok) setHist((await r.json()).events); else setMsg(errMsg(t, await r.json()));
     const a = await fetch(`/api/audit/${anonId}`);
     if (a.ok) setChain((await a.json()).chain_intact);
     loadAppts(); loadCodes();
@@ -1488,7 +1502,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey, onHelper }: { t: Reco
   const erase = async () => {
     if (!confirm(t.eraseConfirm)) return;
     const r = await fetch('/api/erase', { method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId }) });
-    setMsg(r.ok ? t.erased : (await r.json()).error);
+    setMsg(r.ok ? t.erased : errMsg(t, await r.json()));
     if (r.ok) { setHist([]); setShare(''); setCodes([]); }
   };
 
@@ -1661,7 +1675,7 @@ function Family({ t, anonId, token, ready }: { t: Record<string, string>; anonId
     try {
       const r = await fetch(path, { method: 'POST', headers: H, body: JSON.stringify({ anon_id: anonId, ...body }) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setMsg(d.error || '?'); return null; }
+      if (!r.ok) { setMsg(errMsg(t, d)); return null; }
       return d;
     } catch { setMsg(t.offline); return null; } finally { setBusy(false); }
   };
@@ -1788,7 +1802,7 @@ function OfflineProof({ t, anonId, token, ready }: { t: Record<string, string>; 
     setErr('');
     try {
       const r = await fetch(`/api/proof/${anonId}`, { headers: { 'X-Case-Token': token } });
-      if (!r.ok) return setErr((await r.json()).error);
+      if (!r.ok) return setErr(errMsg(t, await r.json()));
       const d = await r.json();
       const p = { proof: d.proof, payload: d.payload };
       localStorage.setItem(store, JSON.stringify(p));
@@ -1850,7 +1864,7 @@ function ProofChecker({ t }: { t: Record<string, string> }) {
       {scanning ? (
         <div className="cam-wrap">
           <video ref={videoRef} className="cam" muted />
-          <button aria-label="close" onClick={() => { stopRef.current?.(); stopRef.current = null; setScanning(false); }}><CloseIcon /></button>
+          <button aria-label={t.close} onClick={() => { stopRef.current?.(); stopRef.current = null; setScanning(false); }}><CloseIcon /></button>
         </div>
       ) : (
         <div className="btnrow">
@@ -1867,7 +1881,7 @@ function ProofChecker({ t }: { t: Record<string, string> }) {
       <label>{t.proofPaste}</label>
       <div className="linkrow">
         <input className="mono" value={text} onChange={e => setText(e.target.value)} placeholder="rsp1.…" />
-        <button disabled={!text.trim()} onClick={() => check(text)}>OK</button>
+        <button disabled={!text.trim()} onClick={() => check(text)}>{t.verify}</button>
       </div>
       {result && (
         <div className={result.valid ? 'ok' : 'err'} style={{ marginTop: 8 }}>
@@ -1968,7 +1982,7 @@ function Caseworker({ t, anonId, share, onLeave }: {
   useEffect(() => {
     (async () => {
       const r = await fetch(`/api/case/${anonId}?${q}`);
-      if (!r.ok) { setErr((await r.json()).error); return; }
+      if (!r.ok) { setErr(errMsg(t, await r.json())); return; }
       setEvents((await r.json()).events);
       const a = await fetch(`/api/audit/${anonId}`);
       if (a.ok) setChain((await a.json()).chain_intact);
@@ -2158,7 +2172,7 @@ function CenterPicker({ t, centers, setCenters, value, onChange, useGps, pos, lo
     const r = await fetch(`/api/centers/${c.id}/confirm`, {
       method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId, ...p }),
     });
-    setMsg(r.ok ? t.centerConfirmed : (await r.json()).error);
+    setMsg(r.ok ? t.centerConfirmed : errMsg(t, await r.json()));
     if (r.ok) fetch('/api/centers').then(x => x.json()).then(setCenters);
   };
 
@@ -2291,7 +2305,7 @@ function AddCenter({ t, anonId, token, pos, locate, onAdded, onCancel }: {
       body: JSON.stringify({ anon_id: anonId, name, type: kind, ...p }),
     });
     setBusy(false);
-    if (r.ok) onAdded(await r.json()); else setErr((await r.json()).error);
+    if (r.ok) onAdded(await r.json()); else setErr(errMsg(t, await r.json()));
   };
 
   return (
@@ -2344,8 +2358,12 @@ function Integrity({ t }: { t: Record<string, string> }) {
           <a href="/api/integrity" target="_blank" rel="noreferrer">/api/integrity</a>
         </p>
       )}
-      {d.safeguards?.map((s: string) => <div key={s} className="hint mono">- {s}</div>)}
-      <p className="hint">{d.privacy_note}</p>
+      {/* The safeguard list is translated client-side: /api/integrity keeps
+          publishing the English canonical wording for auditors, the app shows
+          the reader their own language. */}
+      <p className="hint"><b>{t.safeguardsTitle}</b></p>
+      {(['sg1', 'sg2', 'sg3', 'sg4', 'sg5'] as const).map(k => <div key={k} className="hint">- {t[k]}</div>)}
+      <p className="hint">{t.privacyNote}</p>
     </div>
   );
 }
@@ -2401,7 +2419,7 @@ function ReviewTool({ t }: { t: Record<string, string> }) {
       body: JSON.stringify({ approve }),
     });
     if (r.ok) { setMsg(t.reviewDone); load(); }
-    else setMsg(r.status === 401 ? t.staffKeyMissing : (await r.json()).error);
+    else setMsg(r.status === 401 ? t.staffKeyMissing : errMsg(t, await r.json()));
   };
 
   return (
@@ -2460,7 +2478,7 @@ function BatchTool({ t }: { t: Record<string, string> }) {
     });
     setBusy(false);
     if (r.ok) setBatch(await r.json());
-    else setCreateErr(r.status === 401 ? t.staffKeyMissing : (await r.json()).error);
+    else setCreateErr(r.status === 401 ? t.staffKeyMissing : errMsg(t, await r.json()));
   };
 
   const printSheet = () => {

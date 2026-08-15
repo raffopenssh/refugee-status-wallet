@@ -4,7 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -585,6 +585,50 @@ test('erasure clears every private field the UI promises', async () => {
   assert.strictEqual((await fetch(`${B}/api/case/${a.anon_id}?share=${c.code}`)).status, 403,
     'erasure revokes outstanding share codes');
   assert.ok((await j(await fetch(`${B}/api/audit/${a.anon_id}`))).events.length, 'the chain itself stays');
+});
+
+// Every error the API can return has to reach the person in their own
+// language, not as English developer text. The contract is: `error` (English,
+// for auditors and logs) plus a stable `code`, and the client renders
+// `t['e_' + code]`. A new error without a translation is a bug, so it fails here
+// rather than surfacing as "unknown or used code" on someone's phone.
+test('every server error carries a code that every language translates', async () => {
+  const src = ['index.js', 'family.js', 'sybil.js']
+    .map(f => readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n');
+  const bare = src.match(/error: '[^']+'(?!, code)/g) || [];
+  assert.deepStrictEqual(bare, [], 'these errors have no machine code');
+  const codes = [...new Set([...src.matchAll(/code: '([a-z0-9_]+)'/g)].map(m => m[1]))];
+  assert.ok(codes.length > 30, 'found the codes at all');
+
+  const dir = new URL('../web/src/locales/', import.meta.url);
+  for (const f of readdirSync(dir)) {
+    const t = JSON.parse(readFileSync(new URL(f, dir), 'utf8'));
+    const missing = codes.filter(c => !t['e_' + c]);
+    assert.deepStrictEqual(missing, [], `${f} is missing error strings`);
+  }
+
+  // and the wire format actually looks like that
+  const r = await j(await post('/api/unlock', { anon_id: 'RS-NOPE-NOPE', pin: '123456' }));
+  assert.ok(r.code && r.error, 'errors carry both a code and English text');
+});
+
+// English is the source of truth and everything falls back to it, but a
+// silently English button in an Arabic UI is exactly the kind of small failure
+// nobody reports. Keep the files complete, and keep them from drifting into
+// untranslated copies of the English string.
+test('every language file is complete and actually translated', async () => {
+  const dir = new URL('../web/src/locales/', import.meta.url);
+  const load = f => JSON.parse(readFileSync(new URL(f, dir), 'utf8'));
+  const en = load('en.json');
+  const keys = Object.keys(en);
+  // proper nouns and symbols that are the same everywhere
+  const shared = new Set(['title', 'none', 'pin']);
+  for (const f of readdirSync(dir).filter(x => x !== 'en.json')) {
+    const t = load(f);
+    assert.deepStrictEqual(keys.filter(k => !(k in t)), [], `${f} is missing keys`);
+    const copied = keys.filter(k => !shared.has(k) && t[k] === en[k]);
+    assert.ok(copied.length < 12, `${f} still has English text: ${copied.join(', ')}`);
+  }
 });
 
 // must run last: exhausts the per-IP registration limit (RS_REG_LIMIT=100)

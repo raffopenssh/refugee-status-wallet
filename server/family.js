@@ -97,7 +97,7 @@ export function view(anonId) {
 }
 
 export function create(anonId) {
-  if (membership(anonId)) return { error: 'already in a family' };
+  if (membership(anonId)) return { error: 'already in a family', code: 'already_in_a_family' };
   const id = 'HH-' + crypto.randomBytes(6).toString('base64url');
   db.transaction(() => {
     db.prepare('INSERT INTO households (id, created_at) VALUES (?,?)').run(id, iso());
@@ -124,10 +124,10 @@ function codeRateLimited(anonId) {
 // member who is standing next to the person joining.
 export function issueCode(anonId) {
   const m = membership(anonId);
-  if (!m) return { error: 'not in a family' };
-  if (m.role !== 'adult') return { error: 'only adult members can invite' };
-  if (members(m.household_id).length >= MAX_MEMBERS) return { error: 'family is full' };
-  if (codeRateLimited(anonId)) return { error: 'too many codes, try again later' };
+  if (!m) return { error: 'not in a family', code: 'not_in_a_family' };
+  if (m.role !== 'adult') return { error: 'only adult members can invite', code: 'only_adult_members_can_invite' };
+  if (members(m.household_id).length >= MAX_MEMBERS) return { error: 'family is full', code: 'family_is_full' };
+  if (codeRateLimited(anonId)) return { error: 'too many codes, try again later', code: 'too_many_codes_try_again_later' };
   const code = code6();
   const expires_at = new Date(Date.now() + CODE_TTL_MS).toISOString();
   db.prepare('UPDATE households SET invite_hash=?, invite_exp=? WHERE id=?')
@@ -136,11 +136,11 @@ export function issueCode(anonId) {
 }
 
 export function join(anonId, code) {
-  if (membership(anonId)) return { error: 'already in a family' };
+  if (membership(anonId)) return { error: 'already in a family', code: 'already_in_a_family' };
   const hh = db.prepare('SELECT * FROM households WHERE invite_hash=?').get(sha256(String(code || '').toUpperCase()));
-  if (!hh) return { error: 'unknown or used code' };
-  if (!hh.invite_exp || hh.invite_exp < iso()) return { error: 'code expired' };
-  if (members(hh.id).length >= MAX_MEMBERS) return { error: 'family is full' };
+  if (!hh) return { error: 'unknown or used code', code: 'unknown_or_used_code' };
+  if (!hh.invite_exp || hh.invite_exp < iso()) return { error: 'code expired', code: 'code_expired' };
+  if (members(hh.id).length >= MAX_MEMBERS) return { error: 'family is full', code: 'family_is_full' };
   db.transaction(() => {
     db.prepare('INSERT INTO household_members (anon_id, household_id, role, joined_at) VALUES (?,?,?,?)')
       .run(anonId, hh.id, 'adult', iso());
@@ -156,7 +156,7 @@ export function join(anonId, code) {
 // dependent without its guardian would be a case nobody can reach.
 export function leave(anonId) {
   const m = membership(anonId);
-  if (!m) return { error: 'not in a family' };
+  if (!m) return { error: 'not in a family', code: 'not_in_a_family' };
   const del = db.prepare('DELETE FROM household_members WHERE anon_id=?');
   db.transaction(() => {
     if (m.role === 'adult') {
@@ -176,11 +176,11 @@ export function leave(anonId) {
 // this is not a free path to extra cases.
 export function attachDependent(guardianId, childId) {
   const g = membership(guardianId);
-  if (!g) return { error: 'not in a family' };
-  if (g.role !== 'adult') return { error: 'dependents cannot have dependents' };
+  if (!g) return { error: 'not in a family', code: 'not_in_a_family' };
+  if (g.role !== 'adult') return { error: 'dependents cannot have dependents', code: 'dependents_cannot_have_dependents' };
   const rows = members(g.household_id);
-  if (rows.length >= MAX_MEMBERS) return { error: 'family is full' };
-  if (rows.filter(r => r.guardian_id === guardianId).length >= MAX_DEPENDENTS) return { error: 'too many dependents' };
+  if (rows.length >= MAX_MEMBERS) return { error: 'family is full', code: 'family_is_full' };
+  if (rows.filter(r => r.guardian_id === guardianId).length >= MAX_DEPENDENTS) return { error: 'too many dependents', code: 'too_many_dependents' };
   db.prepare('INSERT INTO household_members (anon_id, household_id, role, guardian_id, joined_at) VALUES (?,?,?,?,?)')
     .run(childId, g.household_id, 'dependent', guardianId, iso());
   return { ok: true };

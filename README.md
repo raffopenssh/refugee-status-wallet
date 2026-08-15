@@ -28,6 +28,10 @@ person's explicit consent.
    codes, leaves a tombstone; the chain stays intact.
 8. **Rejoin** — on any phone: scan the rejoin QR (or printed invite sticker)
    and enter the PIN. Old token is rotated out.
+9. **Locked by default** — "My case" asks for the PIN even on the phone that
+   created it (session unlock, 1 h idle, one-tap "Lock"). A borrowed, shared or
+   confiscated phone shows nothing but a PIN screen.
+10. **Family** — link the cases of people travelling together (see below).
 
 ### NGO / lawyer / caseworker
 - Open a case read-only via consent code (`/?id=…&share=…` QR).
@@ -47,9 +51,51 @@ person's explicit consent.
 
 ### Public
 - Anonymous aggregate table: ID, status, days in system, days held, activity
-  sparkline. No GPS, no notes, no documents.
+  sparkline, and a confirmation tier. No GPS, no notes, no documents.
 - Statistics: EU Pact thresholds (decisions > 6 months, detention > 60 days),
-  missing 30+ days, by-status/by-center breakdowns.
+  missing 30+ days, by-status/by-center breakdowns, plus a **data quality**
+  block showing how many cases are counted and why.
+
+## Family linking
+
+A family is transferred, detained and released as a unit, but each member is a
+separate anonymous case — and a mother cannot keep her toddler's record at all.
+Households fix that without giving anyone power over anyone else:
+
+- **No extra visibility.** Members see exactly what the public table shows about
+  each other (ID, status, centre, last-seen day). Never GPS, notes, documents or
+  appointments. Linking reveals the grouping, nothing else.
+- **Consent in person.** Joining needs a single-use 6-character code that expires
+  in 10 minutes and must be typed by the joiner. Nobody is added in absentia.
+- **Exit is unilateral and instant.** One tap, no confirmation, no owner, no
+  admin, nothing to block it with — the escape hatch if a relative or smuggler
+  turns hostile. The others stop seeing the case immediately.
+- **Small and capped.** 8 members per household, 4 dependents per guardian, one
+  household per case. A household is a family, never a handler's fleet.
+- **Children without phones** get a full case of their own (own ID, token, PIN,
+  chain). Everything a guardian does is recorded in the *child's* chain as done
+  by a guardian, and "hand over" gives the person fresh secrets the guardian
+  never learns and cannot revoke.
+- **No trust transfer.** Membership never upgrades a case's tier, so one staff
+  sticker cannot legitimise seven invented relatives.
+
+## Data quality: what stops a room full of fake cases
+
+An anonymous register that anyone can write to can be spammed. Rather than
+pretend otherwise, three layers make it expensive, worthless and visible — and
+none of them asks for a name:
+
+| Layer | Mechanism |
+|---|---|
+| Cost | Proof of work per registration; difficulty rises with the number of cases already created from the same network that day, capped so a real person always gets through. Staff invite stickers skip it. |
+| Worth | Public figures count only *confirmed* cases: created from a staff sticker, or corroborated by activity on several days over time. New cases are shown, listed and counted separately. |
+| Detection | Hourly correlation scan over signals bulk creation cannot avoid (same network + same day bursts, identical GPS cell and minute). Clusters drop out of the figures — never deleted, and un-flagged again once the case behaves like a real person. |
+
+The counting rule and the per-tier counts are public (`/api/integrity`, and
+`/api/stats?include=all` for the unweighted numbers). Families count as one
+creator in the burst rule, so an arriving family of six is not mistaken for a
+spam run. IP addresses are never stored: only `sha256(daily rotating pepper +
+IP)`, with pepper and hash deleted after 7 days.
 
 ## Trust model
 
@@ -62,6 +108,8 @@ person's explicit consent.
 | Ed25519-signed offline proofs (`rsp1.…`) | Status snapshot verifiable with no server, no network |
 | Consent codes: expiring, revocable, access-logged | Owner controls and sees all private-data access |
 | PWA + offline queue | Works in detention/camps with no or flaky connectivity |
+| PIN lock on the device's own case | A borrowed or seized phone reveals nothing |
+| Family links are consent-based, capped, and exitable at any moment | Nobody can be tracked, held or hidden by a "relative" |
 
 ## Architecture
 
@@ -90,6 +138,8 @@ cd server && npm test
 cd web && npx tsc -b && npm run build
 ```
 
-Environment: `RS_DB` (db path), `RS_KEYS` (keys path), `PORT`, `RS_REG_LIMIT`.
+Environment: `RS_DB` (db path), `RS_KEYS` (keys path), `PORT`, `RS_REG_LIMIT`,
+`RS_POW_BITS` / `RS_POW_MAX` (proof-of-work difficulty; `0` disables),
+`RS_BURST_MIN` / `RS_CLONE_MIN` (correlation-scan thresholds).
 
 See `AGENTS.md` for contributor conventions.

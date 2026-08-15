@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import db, { sha256, appendEvent } from './db.js';
 import { encryptDoc, decryptDoc, signProof, SIGN_PUB_RAW } from './keys.js';
+import * as family from './family.js';
+import { ipHash, forgetOldSignals, issueChallenge, checkPow, trustMap, trustOf, scanSybil, COUNTED } from './sybil.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -127,8 +129,16 @@ function rateLimited(ip, max = REG_LIMIT, windowMs = 3600_000, store = regHits) 
   if (store.size > 10000) store.clear(); // crude memory bound
   return false;
 }
+// --- Anti-sybil: proof of work ---
+// A client asks for a challenge, burns CPU, and posts the nonce with the
+// registration. Cost is trivial for one person and prohibitive for someone
+// mass-producing cases out of boredom; difficulty rises per network per day.
+app.get('/api/pow', (req, res) => res.json(issueChallenge(req.ip)));
+
 app.post('/api/register', (req, res) => {
   if (rateLimited(req.ip)) return res.status(429).json({ error: 'too many registrations, try again later' });
+  const pow = checkPow(req.body?.challenge, req.body?.nonce);
+  if (!pow.ok) return res.status(400).json({ error: pow.error, need_pow: true });
   const anon_id = randId();
   const token = crypto.randomBytes(24).toString('base64url');
   // rejoin key: goes into the personal link / QR code. Alone it is useless —
@@ -136,10 +146,11 @@ app.post('/api/register', (req, res) => {
   const rejoin_key = crypto.randomBytes(12).toString('base64url');
   const pin = /^\d{6}$/.test(String(req.body?.pin || '')) ? String(req.body.pin) : newPin();
   const created_at = new Date().toISOString();
-  db.prepare('INSERT INTO cases (anon_id, token_hash, created_at, lang, pin_hash, rejoin_hash) VALUES (?,?,?,?,?,?)')
-    .run(anon_id, sha256(token), created_at, req.body?.lang || 'en', hashPin(pin), sha256(rejoin_key));
+  db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, lang, pin_hash, rejoin_hash, origin, ip_hash, pow_bits)
+    VALUES (?,?,?,?,?,?,'self',?,?)`)
+    .run(anon_id, sha256(token), created_at, req.body?.lang || 'en', hashPin(pin), sha256(rejoin_key), ipHash(req.ip), pow.bits);
   appendEvent({ anon_id, kind: 'registered', status: 'unknown', note: null });
-  res.json({ anon_id, token, pin, rejoin_key, created_at });
+  res.json({ anon_id, token, pin, rejoin_key, created_at, trust: 'new' });
 });
 
 // --- Pre-printed invite batches (govt/NGO): one-time first-login QR codes ---
@@ -210,18 +221,22 @@ app.post('/api/invite/claim', (req, res) => {
   const created_at = new Date().toISOString();
   const tx = db.transaction(() => {
     db.prepare('UPDATE invites SET claimed_at=? WHERE key_hash=? AND claimed_at IS NULL').run(created_at, kh);
-    db.prepare('INSERT INTO cases (anon_id, token_hash, created_at, lang, pin_hash, rejoin_hash) VALUES (?,?,?,?,?,?)')
-      .run(anon_id, sha256(token), created_at, req.body?.lang || 'en', hashPin(pin), kh);
+    // origin 'invite': a staff member physically handed over this sticker, so
+    // the case starts fully trusted and is never touched by the sybil scan.
+    db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, lang, pin_hash, rejoin_hash, origin, ip_hash)
+      VALUES (?,?,?,?,?,?,'invite',?)`)
+      .run(anon_id, sha256(token), created_at, req.body?.lang || 'en', hashPin(pin), kh, ipHash(req.ip));
   });
   tx();
   appendEvent({ anon_id, kind: 'registered', status: 'unknown', note: 'via pre-printed invite' });
-  res.json({ anon_id, token, pin, rejoin_key: key, created_at });
+  res.json({ anon_id, token, pin, rejoin_key: key, created_at, trust: 'verified' });
 });
 
 // --- Rejoin: personal link/QR (rejoin key) + 6-digit PIN -> fresh session token.
 // The old token stays valid (other devices keep working); we never store PINs
 // or keys in plain. 5 wrong PINs lock the rejoin path for 15 minutes.
 const pinFails = new Map(); // rejoin_hash -> { n, until }
+const joinHits = new Map(); // anon_id -> family join attempts
 app.post('/api/rejoin', (req, res) => {
   const { key, pin } = req.body || {};
   if (!key || !/^\d{5,6}$/.test(String(pin || ''))) return res.status(400).json({ error: 'key and 6-digit pin required' });
@@ -240,6 +255,30 @@ app.post('/api/rejoin', (req, res) => {
   db.prepare('UPDATE cases SET token_hash=? WHERE anon_id=?').run(sha256(token), row.anon_id);
   appendEvent({ anon_id: row.anon_id, kind: 'rejoin', note: 'case reopened via personal link + PIN' });
   res.json({ anon_id: row.anon_id, token });
+});
+
+// --- Unlock: the case stored on this device is opened with the PIN ---
+// The token in the browser alone must not reveal a case: a phone is often
+// borrowed, shared or taken away. Same PIN and lockout policy as rejoin, so
+// "My case" behaves exactly as the start hint promises (device/QR + PIN).
+app.post('/api/unlock', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const k = 'unlock:' + anon_id;
+  const f = pinFails.get(k);
+  if (f && f.n >= 5 && Date.now() < f.until) return res.status(429).json({ error: 'locked', retry_after_s: Math.ceil((f.until - Date.now()) / 1000) });
+  const row = db.prepare('SELECT pin_hash FROM cases WHERE anon_id=?').get(anon_id);
+  // Cases created before PINs existed have no pin_hash: they stay openable and
+  // the UI nudges the owner to set one.
+  if (!row?.pin_hash) return res.json({ ok: true, no_pin: true, trust: trustOf(anon_id) });
+  if (!verifyPin(String(req.body?.pin || ''), row.pin_hash)) {
+    const cur = pinFails.get(k) || { n: 0, until: 0 };
+    cur.n += 1; cur.until = Date.now() + 15 * 60_000;
+    pinFails.set(k, cur);
+    return res.status(401).json({ error: 'wrong pin', attempts_left: Math.max(0, 5 - cur.n) });
+  }
+  pinFails.delete(k);
+  res.json({ ok: true, trust: trustOf(anon_id) });
 });
 
 // --- Owner changes PIN, optionally also getting a fresh rejoin link ---
@@ -312,7 +351,10 @@ app.post('/api/consent', (req, res) => {
 });
 
 // --- Public table: anonymous, aggregated only ---
-app.get('/api/public', (_req, res) => {
+// Each row carries a trust tier (see server/sybil.js). Flagged cases (detected
+// mass creation) are hidden unless ?include=flagged, and 'new' cases are shown
+// but marked, so nobody can quietly inflate the record.
+app.get('/api/public', (req, res) => {
   const rows = db.prepare(`
     SELECT c.anon_id, c.created_at,
       (SELECT status FROM events e WHERE e.anon_id=c.anon_id AND e.status IS NOT NULL ORDER BY seq DESC LIMIT 1) AS status,
@@ -327,6 +369,8 @@ app.get('/api/public', (_req, res) => {
   const acts = db.prepare(`SELECT anon_id, ts, status, kind FROM events WHERE kind IN ('checkin','registered') ORDER BY ts`).all();
   const byId = {};
   for (const a of acts) (byId[a.anon_id] ||= []).push(a);
+  const trust = trustMap();
+  const includeFlagged = String(req.query.include || '') === 'flagged';
   res.json(rows.map(r => {
     const evs = byId[r.anon_id] || [];
     // days held: total time the case reported 'detention', from each detention
@@ -346,11 +390,12 @@ app.get('/api/public', (_req, res) => {
     }
     return {
       ...r,
+      trust: trust.get(r.anon_id) || 'new',
       days_in_system: Math.floor((now - Date.parse(r.created_at)) / 864e5),
       days_held: Math.round(heldMs / 864e5),
       activity: evs.map(e => [e.ts, e.status || e.kind]),
     };
-  }));
+  }).filter(r => includeFlagged || r.trust !== 'flagged'));
 });
 
 // --- Public per-case timeline: no GPS, notes, or documents ---
@@ -449,23 +494,49 @@ app.get('/api/export/:anonId', (req, res) => {
 });
 
 // --- Aggregate statistics: public, for NGO reporting / press ---
-app.get('/api/stats', (_req, res) => {
-  const byStatus = db.prepare(`
-    SELECT COALESCE(s.status,'unknown') status, COUNT(*) n FROM cases c
+// Headline numbers only count cases whose trust tier is 'verified' or 'active'
+// (see server/sybil.js): a single person creating cases out of boredom cannot
+// move any published figure, because fresh unconfirmed cases are reported
+// separately under data_quality instead of being mixed into the totals.
+app.get('/api/stats', (req, res) => {
+  const trust = trustMap();
+  // ?include=all returns the unweighted numbers as well, so no one has to take
+  // the trust filter on faith: both views are public and can be compared.
+  const all = String(req.query.include || '') === 'all';
+  const counted = new Set([...trust].filter(([, t]) => all || COUNTED.has(t)).map(([id]) => id));
+  const inc = id => counted.has(id);
+  const tiers = {};
+  for (const t of trust.values()) tiers[t] = (tiers[t] || 0) + 1;
+
+  const statusRows = db.prepare(`
+    SELECT c.anon_id, COALESCE(s.status,'unknown') status FROM cases c
     LEFT JOIN (SELECT anon_id, status FROM events WHERE status IS NOT NULL
-               GROUP BY anon_id HAVING seq=MAX(seq)) s ON s.anon_id=c.anon_id
-    GROUP BY 1 ORDER BY n DESC`).all();
-  const byCenter = db.prepare(`
-    SELECT ct.name center, ct.type, COUNT(DISTINCT e.anon_id) cases,
-           ROUND(AVG(julianday('now') - julianday(c.created_at))) avg_days
-    FROM events e JOIN centers ct ON ct.id=e.center_id JOIN cases c ON c.anon_id=e.anon_id
-    GROUP BY ct.id ORDER BY cases DESC`).all();
+               GROUP BY anon_id HAVING seq=MAX(seq)) s ON s.anon_id=c.anon_id`).all();
+  const statusCount = {};
+  for (const r of statusRows) if (inc(r.anon_id)) statusCount[r.status] = (statusCount[r.status] || 0) + 1;
+  const byStatus = Object.entries(statusCount).map(([status, n]) => ({ status, n })).sort((a, b) => b.n - a.n);
+
+  const centerRows = db.prepare(`
+    SELECT DISTINCT e.anon_id, ct.id cid, ct.name center, ct.type,
+           julianday('now') - julianday(c.created_at) AS days
+    FROM events e JOIN centers ct ON ct.id=e.center_id JOIN cases c ON c.anon_id=e.anon_id`).all();
+  const centerAgg = new Map();
+  for (const r of centerRows) {
+    if (!inc(r.anon_id)) continue;
+    const a = centerAgg.get(r.cid) || { center: r.center, type: r.type, cases: 0, sum: 0 };
+    a.cases++; a.sum += r.days;
+    centerAgg.set(r.cid, a);
+  }
+  const byCenter = [...centerAgg.values()]
+    .map(a => ({ center: a.center, type: a.type, cases: a.cases, avg_days: Math.round(a.sum / a.cases) }))
+    .sort((a, b) => b.cases - a.cases);
+
   // Regulation (EU) 2024/1348: first-instance asylum decision due within 6 months
   const longWaits = db.prepare(`
     SELECT anon_id, created_at,
            CAST(julianday('now') - julianday(created_at) AS INTEGER) days
     FROM cases WHERE julianday('now') - julianday(created_at) > 180
-    ORDER BY days DESC LIMIT 50`).all();
+    ORDER BY days DESC LIMIT 200`).all().filter(r => inc(r.anon_id)).slice(0, 50);
   // Directive (EU) 2024/1346 / Return Directive: detention as short as possible.
   // Flag anyone whose latest status has been 'detention' for over 60 days.
   const detentionLong = db.prepare(`
@@ -478,12 +549,24 @@ app.get('/api/stats', (_req, res) => {
     WHERE e.status='detention'
       AND e.seq > COALESCE((SELECT MAX(seq) FROM events x
                             WHERE x.anon_id=e.anon_id AND x.status IS NOT NULL AND x.status!='detention'), 0)
-    GROUP BY e.anon_id HAVING days > 60 ORDER BY days DESC LIMIT 50`).all();
+    GROUP BY e.anon_id HAVING days > 60 ORDER BY days DESC LIMIT 200`).all().filter(r => inc(r.anon_id)).slice(0, 50);
   const stale = db.prepare(`
     SELECT c.anon_id, MAX(e.ts) last_seen FROM cases c JOIN events e ON e.anon_id=c.anon_id
     GROUP BY c.anon_id HAVING julianday('now') - julianday(MAX(e.ts)) > 30
-    ORDER BY last_seen LIMIT 50`).all();
-  res.json({ by_status: byStatus, by_center: byCenter, long_waits: longWaits, detention_over_60d: detentionLong, missing_30d: stale });
+    ORDER BY last_seen LIMIT 200`).all().filter(r => inc(r.anon_id)).slice(0, 50);
+  res.json({
+    by_status: byStatus, by_center: byCenter, long_waits: longWaits,
+    detention_over_60d: detentionLong, missing_30d: stale,
+    // Transparency about the counting rule itself: readers see how many cases
+    // were left out and why, instead of a single unexplained number.
+    data_quality: {
+      counted: counted.size,
+      total: trust.size,
+      tiers,
+      unweighted: all,
+      rule: 'Headline figures count only cases created from a staff-issued invite (verified) or corroborated by activity on several days (active). Uncorroborated new cases and cases flagged as bulk-created are excluded.',
+    },
+  });
 });
 
 // --- Legal aid directory (per country, static) ---
@@ -507,6 +590,8 @@ app.post('/api/erase', (req, res) => {
     db.prepare(`UPDATE events SET lat=NULL, lon=NULL, note=NULL, doc_name=NULL, doc_mime=NULL, doc_blob=NULL, doc_type=NULL WHERE anon_id=?`).run(anon_id);
     db.prepare('UPDATE consents SET revoked=1 WHERE anon_id=?').run(anon_id);
     db.prepare('UPDATE cases SET erased=1 WHERE anon_id=?').run(anon_id);
+    // erasure also cuts the family link: nobody keeps seeing an erased case
+    db.prepare('DELETE FROM household_members WHERE anon_id=? OR guardian_id=?').run(anon_id, anon_id);
   });
   tx();
   res.json({ ok: true, note: 'private data erased; anonymous tombstone retained for audit statistics' });
@@ -646,14 +731,144 @@ app.post('/api/proof/verify', (req, res) => {
 });
 
 // --- Audit: anyone can verify the hash chain of a case (no private data) ---
+// --- Family / household links ---
+// See server/family.js for the full threat model. In short: joining needs a
+// short-lived code typed in person, membership reveals nothing beyond what the
+// public table already shows, leaving is unilateral and instant, sizes are
+// capped, and membership never lifts anyone's trust tier.
+app.get('/api/family/:anonId', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  res.json(family.view(anon_id) || { household_id: null, members: [] });
+});
+
+app.post('/api/family/create', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const r = family.create(anon_id);
+  if (r.error) return res.status(400).json(r);
+  res.json(family.view(anon_id));
+});
+
+app.post('/api/family/code', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const r = family.issueCode(anon_id);
+  if (r.error) return res.status(400).json(r);
+  res.json(r);
+});
+
+app.post('/api/family/join', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  // Guessing a 6-character code is throttled hard: a smuggler must not be able
+  // to brute-force their way into a stranger's household.
+  if (rateLimited(anon_id, 5, 3600_000, joinHits)) return res.status(429).json({ error: 'too many attempts, try again later' });
+  const r = family.join(anon_id, req.body?.code);
+  if (r.error) return res.status(400).json(r);
+  res.json(r);
+});
+
+app.post('/api/family/leave', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const r = family.leave(anon_id);
+  if (r.error) return res.status(400).json(r);
+  res.json(r);
+});
+
+// A child with no phone: the guardian creates a full, ordinary case (own id,
+// own token, own PIN, own chain) and is recorded as acting for it. The proof of
+// work is paid again, so this is not a cheaper way to make cases.
+app.post('/api/family/dependent', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const pow = checkPow(req.body?.challenge, req.body?.nonce);
+  if (!pow.ok) return res.status(400).json({ error: pow.error, need_pow: true });
+  if (!family.membership(anon_id)) family.create(anon_id);
+  const child = randId();
+  const token = crypto.randomBytes(24).toString('base64url');
+  const rejoin_key = crypto.randomBytes(12).toString('base64url');
+  const pin = /^\d{6}$/.test(String(req.body?.pin || '')) ? String(req.body.pin) : newPin();
+  db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, lang, pin_hash, rejoin_hash, origin, ip_hash, pow_bits)
+    VALUES (?,?,?,?,?,?,'self',?,?)`)
+    .run(child, sha256(token), new Date().toISOString(), req.body?.lang || 'en', hashPin(pin), sha256(rejoin_key), ipHash(req.ip), pow.bits);
+  appendEvent({ anon_id: child, kind: 'registered', status: 'unknown', note: 'opened by a guardian' });
+  const r = family.attachDependent(anon_id, child);
+  if (r.error) return res.status(400).json(r);
+  res.json({ anon_id: child, token, pin, rejoin_key, role: 'dependent' });
+});
+
+// Check in on behalf of a dependent. Written into the CHILD's chain, marked as
+// guardian-made, so the record never claims the child did it itself.
+app.post('/api/family/checkin', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const child = String(req.body?.child || '');
+  if (!family.guards(anon_id, child)) return res.status(403).json({ error: 'not your dependent' });
+  const { status, center_id, lat, lon } = req.body;
+  const r = appendEvent({ anon_id: child, kind: 'checkin', status, center_id, lat, lon, note: 'by guardian' });
+  res.json({ ok: true, ...r });
+});
+
+// Hand a dependent over to themselves: fresh token and PIN that the guardian
+// does not learn, guardianship dropped, and the guardian cannot undo it.
+app.post('/api/family/release', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const child = String(req.body?.child || '');
+  if (!family.guards(anon_id, child)) return res.status(403).json({ error: 'not your dependent' });
+  const token = crypto.randomBytes(24).toString('base64url');
+  const rejoin_key = crypto.randomBytes(12).toString('base64url');
+  const pin = newPin();
+  db.prepare('UPDATE cases SET token_hash=?, pin_hash=?, rejoin_hash=? WHERE anon_id=?')
+    .run(sha256(token), hashPin(pin), sha256(rejoin_key), child);
+  family.releaseDependent(child);
+  res.json({ anon_id: child, token, pin, rejoin_key });
+});
+
 app.get('/api/audit/:anonId', (req, res) => {
   const events = db.prepare('SELECT seq, ts, kind, prev_hash, hash FROM events WHERE anon_id=? ORDER BY seq')
     .all(req.params.anonId);
   if (!events.length) return res.status(404).json({ error: 'unknown id' });
   let ok = events[0].prev_hash === 'GENESIS';
   for (let i = 1; i < events.length; i++) if (events[i].prev_hash !== events[i-1].hash) ok = false;
-  res.json({ anon_id: req.params.anonId, chain_intact: ok, events });
+  res.json({ anon_id: req.params.anonId, chain_intact: ok, trust: trustOf(req.params.anonId), events });
 });
+
+// --- Data quality, in the open ---
+// Anyone (press, NGO, ministry) can see how many cases are corroborated, how
+// many are still unconfirmed, and how many were set aside as bulk-created.
+// Publishing the rule and the counts is the honest alternative to pretending
+// an anonymous register cannot be spammed.
+app.get('/api/integrity', (_req, res) => {
+  const tiers = {};
+  for (const t of trustMap().values()) tiers[t] = (tiers[t] || 0) + 1;
+  res.json({
+    tiers,
+    definitions: {
+      verified: 'created from a staff-issued invite sticker handed over in person',
+      active: 'self-created and corroborated by activity on several distinct days over time',
+      new: 'self-created, not yet corroborated - shown but not counted in headline figures',
+      flagged: 'part of a detected bulk-creation cluster - hidden from the public table and all figures',
+    },
+    safeguards: [
+      'proof-of-work per registration, difficulty rising per network per day',
+      'per-IP registration rate limit',
+      'correlation scan: same-network same-day bursts, GPS/minute clones',
+      'trust-weighted public figures; flagged cases excluded, never deleted',
+      'flags are reversible: a case that behaves like a real person is un-flagged',
+    ],
+    privacy_note: 'IPs are never stored. Only sha256(daily rotating pepper + IP) is kept, and both pepper and hash are deleted after 7 days.',
+  });
+});
+
+// Periodic maintenance: forget old network signals, re-run the sybil scan.
+function maintenance() {
+  try { forgetOldSignals(); scanSybil(); } catch (e) { console.error('maintenance failed', e); }
+}
+maintenance();
+setInterval(maintenance, 60 * 60_000).unref();
 
 const PORT = process.env.PORT || 8787;
 app.listen(PORT, '127.0.0.1', () => console.log(`api on http://127.0.0.1:${PORT}`));

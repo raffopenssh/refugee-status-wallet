@@ -78,6 +78,23 @@ db.exec(`CREATE TABLE IF NOT EXISTS invites (
 // sticker number within the batch (printed on the sticker) so staff can see
 // which physical stickers were used without the server knowing the keys
 try { db.exec('ALTER TABLE invites ADD COLUMN idx INTEGER'); } catch { /* exists */ }
+// --- Sybil resistance signals (see server/sybil.js) ---
+// origin: 'invite' (staff sticker, strongest) | 'self'
+// ip_hash: sha256(daily rotating pepper + ip). The pepper is deleted after 7
+// days, after which the value is un-relatable to any IP and is nulled anyway.
+// pow_bits: difficulty of the proof-of-work solved at registration.
+// flagged/flag_reason: set by the correlation scan (IP-day bursts, GPS/time clones).
+try { db.exec("ALTER TABLE cases ADD COLUMN origin TEXT DEFAULT 'self'"); } catch { /* exists */ }
+try { db.exec('ALTER TABLE cases ADD COLUMN ip_hash TEXT'); } catch { /* exists */ }
+try { db.exec('ALTER TABLE cases ADD COLUMN pow_bits INTEGER DEFAULT 0'); } catch { /* exists */ }
+try { db.exec('ALTER TABLE cases ADD COLUMN flagged INTEGER DEFAULT 0'); } catch { /* exists */ }
+try { db.exec('ALTER TABLE cases ADD COLUMN flag_reason TEXT'); } catch { /* exists */ }
+// Daily peppers for IP hashing. Rows older than 7 days are deleted, which makes
+// old ip_hash values permanently un-invertible even by the operator.
+db.exec(`CREATE TABLE IF NOT EXISTS ip_peppers (
+  day TEXT PRIMARY KEY,
+  pepper TEXT NOT NULL
+)`);
 // Staff keys: bearer credentials for govt/NGO staff endpoints (invite batches).
 // Only hashes are stored; a bootstrap key is generated on first start (see index.js).
 db.exec(`CREATE TABLE IF NOT EXISTS staff_keys (
@@ -87,6 +104,27 @@ db.exec(`CREATE TABLE IF NOT EXISTS staff_keys (
   created_at TEXT NOT NULL,
   revoked INTEGER DEFAULT 0
 )`);
+// --- Family / household links (see server/family.js) ---
+// A household groups cases that travel together. It is deliberately a flat,
+// consent-based set, NOT a tree with an owner: no member can add, read more of,
+// or block another member. The only asymmetric relation is a 'dependent' (a
+// small child with no phone of their own), which is capped and can always be
+// handed over to the person themselves.
+db.exec(`CREATE TABLE IF NOT EXISTS households (
+  id TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  invite_hash TEXT,             -- sha256 of the current join code (single use)
+  invite_exp TEXT               -- ISO expiry; join codes are short-lived on purpose
+)`);
+db.exec(`CREATE TABLE IF NOT EXISTS household_members (
+  anon_id TEXT PRIMARY KEY REFERENCES cases(anon_id),
+  household_id TEXT NOT NULL REFERENCES households(id),
+  role TEXT NOT NULL DEFAULT 'adult',   -- adult | dependent
+  guardian_id TEXT,                     -- set only for dependents
+  joined_at TEXT NOT NULL
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_hm_household ON household_members(household_id)');
+
 db.exec(`CREATE TABLE IF NOT EXISTS appointments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   anon_id TEXT NOT NULL REFERENCES cases(anon_id),

@@ -5,13 +5,16 @@ import { LANGS, RTL, T, WHY, type Lang } from './i18n';
 import { decodeQrFile, scanCamera, parseRejoin } from './qr';
 import { enqueue, flushQueue, getQueue } from './offline';
 import { verifyProof, type ProofPayload } from './proof';
+import { solvePow } from './pow';
 import './index.css';
+
+type Trust = 'verified' | 'active' | 'new' | 'flagged';
 
 type Tab = 'public' | 'mycase' | 'centers' | 'stats' | 'help' | 'impressum' | 'datenschutz';
 type PubRow = {
   anon_id: string; status: string | null; last_seen: string | null; checkins: number;
   center: string | null; center_type: string | null; days_in_system: number;
-  days_held: number; activity: [string, string][];
+  days_held: number; activity: [string, string][]; trust?: Trust;
 };
 type Center = { id: number; country: string; name: string; type: string; operator: string; notes: string };
 type Appt = { id: number; due_ts: string; title: string; done: number };
@@ -210,7 +213,7 @@ export default function App() {
         ? <Caseworker t={t} anonId={params.get('id')!} share={params.get('share')!} />
         : <MyCase t={t} lang={lang} presetId={params.get('id') || undefined} rejoinKey={rejoinKey} inviteKey={inviteKey} />)}
       {tab === 'centers' && <Centers t={t} />}
-      {tab === 'help' && <><Help /><ProofChecker t={t} /><BatchTool t={t} /></>}
+      {tab === 'help' && <><Help /><Integrity t={t} /><ProofChecker t={t} /><BatchTool t={t} /></>}
       {tab === 'impressum' && <Legal page="impressum" />}
       {tab === 'datenschutz' && <Legal page="datenschutz" />}
       <footer>
@@ -331,6 +334,22 @@ function Stats({ t }: { t: Record<string, string> }) {
         </div>
       </div>
       <div className="card">
+        <h3>{t.qualityTitle}</h3>
+        <div className="kpis">
+          <div className="kpi">
+            <div className="kpi-n">{d.data_quality?.counted ?? total}</div>
+            <div className="kpi-l">{t.qualityCounted}</div>
+          </div>
+          {(['verified', 'active', 'new', 'flagged'] as const).map(k => (
+            <div key={k} className="kpi">
+              <div className="kpi-n">{d.data_quality?.tiers?.[k] ?? 0}</div>
+              <div className="kpi-l">{t['tr_' + k]}</div>
+            </div>
+          ))}
+        </div>
+        <p className="hint">{t.qualityRule}</p>
+      </div>
+      <div className="card">
         <h3>{t.byStatus}</h3>
         <div className="donut-wrap">
           <Donut data={donut} />
@@ -383,6 +402,14 @@ function useMedia(query: string) {
     return () => mq.removeEventListener('change', on);
   }, [query]);
   return m;
+}
+
+// Trust chip: how well a case is corroborated (see server/sybil.js). Shown in
+// the public table so a reader can tell a staff-issued case from one that was
+// created seconds ago by anyone with a browser.
+function TrustChip({ t, tier }: { t: Record<string, string>; tier?: Trust }) {
+  if (!tier) return null;
+  return <span className={`trust trust-${tier}`} title={t.trustLegend}>{t['tr_' + tier]}</span>;
 }
 
 function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, string>; lang: Lang; onOpenCase: () => void; hideAdd?: boolean }) {
@@ -451,6 +478,7 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
                   <span className={`pill ${r.status || ''}`}>{t['st_' + (r.status || 'unknown')] || r.status}</span>
                 </div>
                 <div className="caseitem-meta">
+                  <TrustChip t={t} tier={r.trust} />
                   <Spark act={r.activity} from={r.activity[0]?.[0] || r.last_seen || ''} />
                 </div>
                 <div className="caseitem-facts">
@@ -478,6 +506,7 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
             <thead><tr>
               <Th k="anon_id" label={t.anonId} />
               <Th k="status" label={t.status} />
+              <th style={{ width: 120 }}>{t.trust}</th>
               <Th k="days_in_system" label={t.days} />
               <Th k="days_held" label={t.daysHeld} />
               <th style={{ width: 130 }}>{t.activity}</th>
@@ -489,13 +518,14 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
                   <tr className={`rowbtn ${open === r.anon_id ? 'openrow' : ''}`} onClick={() => toggle(r.anon_id)}>
                     <td className="mono">{r.anon_id}</td>
                     <td><span className={`pill ${r.status || ''}`}>{t['st_' + (r.status || 'unknown')] || r.status}</span></td>
+                    <td><TrustChip t={t} tier={r.trust} /></td>
                     <td className={r.days_in_system > 180 ? 'days-bad' : ''}>{r.days_in_system}</td>
                     <td className={r.days_held > 90 ? 'days-bad' : ''}>{r.days_held || '—'}</td>
                     <td><Spark act={r.activity} from={r.activity[0]?.[0] || r.last_seen || ''} /></td>
                     <td>{fmt(r.last_seen)}</td>
                   </tr>
                   {open === r.anon_id && (
-                    <tr className="detail-row"><td colSpan={6}>
+                    <tr className="detail-row"><td colSpan={7}>
                       <div className="detail-flex">
                         <Timeline events={detail[r.anon_id] || []} t={t} />
                         <div className="detail-qr">
@@ -508,11 +538,12 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
                   )}
                 </Fragment>
               ))}
-              {!view.length && <tr><td colSpan={6} className="hint">{t.none}</td></tr>}
+              {!view.length && <tr><td colSpan={7} className="hint">{t.none}</td></tr>}
             </tbody>
           </table>
         </div>
         )}
+        <p className="hint legend">{t.trustLegend}</p>
       </div>
     </>
   );
@@ -558,10 +589,29 @@ function PinPad({ value, onChange, onDone, autoFocus = true }: { value: string; 
 }
 
 type Session = { anon_id: string; token: string };
+// Unlocking lasts for the browser session and at most IDLE_MS of inactivity:
+// phones get borrowed, shared and taken away, so an open case should not stay
+// open all day. Re-locking never touches the stored key — only the PIN screen
+// comes back.
+const UNLOCK_KEY = 'unlocked_for';
+const IDLE_MS = 60 * 60_000;
+function markUnlocked(anonId: string) {
+  sessionStorage.setItem(UNLOCK_KEY, JSON.stringify({ id: anonId, ts: Date.now() }));
+}
+function isUnlocked(anonId: string) {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(UNLOCK_KEY) || 'null');
+    if (!v || v.id !== anonId || Date.now() - v.ts > IDLE_MS) return false;
+    markUnlocked(anonId); // sliding window: use keeps it open
+    return true;
+  } catch { return false; }
+}
+function lockNow() { sessionStorage.removeItem(UNLOCK_KEY); }
 function saveSession(s: Session, rejoinKey?: string) {
   localStorage.setItem('anon_id', s.anon_id);
   localStorage.setItem('token', s.token);
   if (rejoinKey) localStorage.setItem('rejoin_key', rejoinKey);
+  markUnlocked(s.anon_id); // the person just proved the PIN (or chose it)
 }
 
 // Render any QR <svg> to a PNG the phone can keep in its photo roll.
@@ -661,9 +711,12 @@ function NewCase({ t, lang, onBack, onHave, onDone }: { t: Record<string, string
     if (chosen.length !== 6) return;
     setBusy(true); setErr('');
     try {
+      // Anti-sybil proof of work: about a second for one person, prohibitive
+      // for someone trying to create hundreds of cases from the same place.
+      const pow = await solvePow();
       const r = await fetch('/api/register', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lang, pin: chosen }),
+        body: JSON.stringify({ lang, pin: chosen, ...(pow || {}) }),
       });
       const d = await r.json();
       if (!r.ok) { setErr(d.error || '?'); return; }
@@ -683,7 +736,8 @@ function NewCase({ t, lang, onBack, onHave, onDone }: { t: Record<string, string
       <p className="hint">{t.newCaseHint}</p>
       <label>{t.pinPick}</label>
       <PinPad value={pin} onChange={v => { setPin(v); setErr(''); }} onDone={create} />
-      <button className="primary wide" disabled={busy || pin.length !== 6} onClick={() => create(pin)}>{t.createBtn}</button>
+      <button className="primary wide" disabled={busy || pin.length !== 6} onClick={() => create(pin)}>{busy ? t.powWait : t.createBtn}</button>
+      {busy && <p className="hint">{t.powHint}</p>}
       <div className="btnrow" style={{ justifyContent: 'center' }}>
         <button onClick={() => setPin(String(Math.floor(Math.random() * 1e6)).padStart(6, '0'))}>{t.pinSuggest}</button>
         {onBack && <button className="ghost" onClick={onBack}>{t.back}</button>}
@@ -695,6 +749,55 @@ function NewCase({ t, lang, onBack, onHave, onDone }: { t: Record<string, string
           <button onClick={onHave}>{t.rejoinTitle}</button>
         </div>
       )}
+    </div>
+  );
+}
+
+// Unlock: the case token lives on this device, but opening it still requires
+// the PIN. Without this, "My case" was the one door with no lock while the
+// invite/rejoin doors both asked for a PIN.
+function Unlock({ t, anonId, token, onOpen, onSwitch }: {
+  t: Record<string, string>; anonId: string; token: string; onOpen: () => void; onSwitch: () => void;
+}) {
+  const [pin, setPin] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [noPin, setNoPin] = useState(false);
+
+  const submit = async (p: string) => {
+    if (p.length !== 6) return;
+    setBusy(true); setErr('');
+    try {
+      const r = await fetch('/api/unlock', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Case-Token': token },
+        body: JSON.stringify({ anon_id: anonId, pin: p }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setPin(''); setErr(r.status === 429 ? t.pinLocked : t.pinWrong); return; }
+      if (d.no_pin) setNoPin(true);
+      markUnlocked(anonId); onOpen();
+    } catch { setErr(t.offline); } finally { setBusy(false); }
+  };
+
+  // Offline: no server round trip is possible, so the local session opens the
+  // case (the data is on this device anyway) — the lock is a privacy screen,
+  // not a second authentication factor for the data already downloaded.
+  useEffect(() => {
+    if (!navigator.onLine) { markUnlocked(anonId); onOpen(); }
+  }, [anonId, onOpen]);
+
+  return (
+    <div className="card center-card">
+      <h3>{t.lockTitle}</h3>
+      <p className="hint">{t.lockHint}</p>
+      <div className="mono big-id" style={{ textAlign: 'center' }}>{anonId}</div>
+      <PinPad value={pin} onChange={v => { setPin(v); setErr(''); }} onDone={submit} />
+      <button className="primary wide" disabled={busy || pin.length !== 6} onClick={() => submit(pin)}>{t.unlockBtn}</button>
+      {noPin && <p className="hint">{t.lockNoKey}</p>}
+      {err && <p className="err">{err}</p>}
+      <div className="btnrow" style={{ justifyContent: 'center' }}>
+        <button className="ghost" onClick={onSwitch}>{t.lockSwitch}</button>
+      </div>
     </div>
   );
 }
@@ -929,9 +1032,14 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
   const [anonId, setAnonId] = useState(presetId || localStorage.getItem('anon_id') || '');
   const [token, setToken] = useState(rejoinKey || inviteKey ? '' : localStorage.getItem('token') || '');
   // No welcome screen: new people land straight on "pick a PIN", returning
-  // people are one tap away. Registration is a single step.
-  const [mode, setMode] = useState<'new' | 'rejoin' | 'invite' | 'case'>(
-    inviteKey ? 'invite' : rejoinKey ? 'rejoin' : localStorage.getItem('token') ? 'case' : 'new');
+  // people are one tap away. Registration is a single step. A case stored on
+  // this device opens through the PIN lock first ('locked'), so the device
+  // alone is never enough — same rule as the invite and rejoin paths.
+  const [mode, setMode] = useState<'new' | 'rejoin' | 'invite' | 'locked' | 'case'>(
+    inviteKey ? 'invite' : rejoinKey ? 'rejoin'
+      : localStorage.getItem('token')
+        ? (isUnlocked(localStorage.getItem('anon_id') || '') ? 'case' : 'locked')
+        : 'new');
   const [status, setStatus] = useState('reception');
   const [centerId, setCenterId] = useState('');
   const [note, setNote] = useState('');
@@ -947,6 +1055,13 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
   const [codes, setCodes] = useState<any[]>([]);
   const [showKey, setShowKey] = useState(false);
   const [accesses, setAccesses] = useState<any[]>([]);
+  const [trust, setTrust] = useState<Trust | null>(null);
+  // The owner sees how their own case is counted publicly, and what makes it
+  // count: checking in on several days. No shaming, just the rule made visible.
+  useEffect(() => {
+    if (mode !== 'case' || !anonId) return;
+    fetch(`/api/audit/${anonId}`).then(r => r.ok ? r.json() : null).then(d => d && setTrust(d.trust)).catch(() => {});
+  }, [mode, anonId]);
   useEffect(() => { fetch('/api/centers').then(r => r.json()).then(setCenters); }, []);
   useEffect(() => { if (anonId && token) { localStorage.setItem('anon_id', anonId); localStorage.setItem('token', token); } }, [anonId, token]);
   const hdrs = { 'Content-Type': 'application/json', 'X-Case-Token': token };
@@ -1068,7 +1183,8 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
   const openSession = (s: Session) => { setAnonId(s.anon_id); setToken(s.token); setMode('case'); history.replaceState(null, '', '/'); };
 
   if (mode === 'new') return <NewCase t={t} lang={lang} onHave={() => setMode('rejoin')} onDone={openSession} />;
-  if (mode === 'rejoin') return <Rejoin t={t} presetKey={rejoinKey} onBack={() => setMode(token ? 'case' : 'new')} onNew={() => setMode('new')} onDone={openSession} />;
+  if (mode === 'locked') return <Unlock t={t} anonId={anonId} token={token} onOpen={() => setMode('case')} onSwitch={() => setMode('rejoin')} />;
+  if (mode === 'rejoin') return <Rejoin t={t} presetKey={rejoinKey} onBack={() => setMode(token ? 'locked' : 'new')} onNew={() => setMode('new')} onDone={openSession} />;
   if (mode === 'invite') return <ClaimInvite t={t} lang={lang} inviteKey={inviteKey!} onRejoin={() => setMode('rejoin')} onDone={openSession} />;
 
   return (
@@ -1076,9 +1192,19 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
       <div className="card">
         <div className="case-head">
           <div><label>{t.anonId}</label><div className="mono big-id">{anonId}</div></div>
-          <button className="sm" onClick={() => setShowKey(k => !k)}>{showKey ? t.hide : t.showKey}</button>
+          <div className="btnrow">
+            <button className="sm" onClick={() => setShowKey(k => !k)}>{showKey ? t.hide : t.showKey}</button>
+            {/* One tap to close the case again, e.g. before handing the phone over. */}
+            <button className="sm ghost" onClick={() => { lockNow(); setMode('locked'); }}>{t.lockBtn}</button>
+          </div>
         </div>
         <p className="hint">{t.onePlace}</p>
+        {trust && (
+          <p className="hint">
+            {t.yourTrust}: <TrustChip t={t} tier={trust} />{' '}
+            {trust === 'new' && t.yourTrustHint}
+          </p>
+        )}
         {showKey && <MyKey t={t} anonId={anonId} token={token} onSwitch={() => setMode('rejoin')} />}
         <label>{t.statusL}</label>
         <select value={status} onChange={e => setStatus(e.target.value)}>
@@ -1158,6 +1284,7 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
       </div>
 
       <OfflineProof t={t} anonId={anonId} token={token} ready={ready} />
+      <Family t={t} anonId={anonId} token={token} ready={ready} />
 
       <div className="card">
         <div className="btnrow">
@@ -1168,6 +1295,134 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
         {hist.length > 0 && <Timeline events={hist} t={t} />}
       </div>
     </>
+  );
+}
+
+// Family card: link the cases of people who travel together, without giving
+// anyone power over anyone. Joining needs a code shown on one phone and typed
+// on the other (so nobody is added in their absence), the list shows only what
+// the public table shows anyway, and "leave" is one tap with no confirmation
+// from the others — the escape hatch if a relative or smuggler turns hostile.
+function Family({ t, anonId, token, ready }: { t: Record<string, string>; anonId: string; token: string; ready: boolean }) {
+  const [fam, setFam] = useState<any>(null);
+  const [code, setCode] = useState('');
+  const [entry, setEntry] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [child, setChild] = useState<any>(null);
+  const H = { 'Content-Type': 'application/json', 'X-Case-Token': token };
+
+  const load = async () => {
+    if (!ready) return;
+    const r = await fetch(`/api/family/${anonId}`, { headers: { 'X-Case-Token': token } });
+    if (r.ok) setFam(await r.json());
+  };
+  useEffect(() => { load(); }, [anonId, ready]);
+
+  const call = async (path: string, body: any = {}) => {
+    setMsg(''); setBusy(true);
+    try {
+      const r = await fetch(path, { method: 'POST', headers: H, body: JSON.stringify({ anon_id: anonId, ...body }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setMsg(d.error || '?'); return null; }
+      return d;
+    } catch { setMsg(t.offline); return null; } finally { setBusy(false); }
+  };
+
+  const start = async () => { if (await call('/api/family/create')) load(); };
+  const invite = async () => { const d = await call('/api/family/code'); if (d) { setCode(d.code); load(); } };
+  const join = async () => { const d = await call('/api/family/join', { code: entry.toUpperCase() }); if (d) { setEntry(''); setFam(d); } };
+  const leave = async () => {
+    if (!confirm(t.famLeaveConfirm)) return;
+    if (await call('/api/family/leave')) { setFam({ household_id: null, members: [] }); setCode(''); }
+  };
+  const addChild = async () => {
+    setBusy(true); setMsg('');
+    const pow = await solvePow();
+    setBusy(false);
+    const d = await call('/api/family/dependent', pow || {});
+    if (d) { setChild(d); load(); }
+  };
+  const release = async (id: string) => {
+    if (!confirm(t.famReleaseConfirm)) return;
+    const d = await call('/api/family/release', { child: id });
+    if (d) { setChild(d); load(); }
+  };
+  // Checking in for a small child: the same statuses as one's own check-in, but
+  // the event goes into the child's chain marked as guardian-made.
+  const checkinFor = async (id: string, status: string) => {
+    if (await call('/api/family/checkin', { child: id, status })) { setMsg(t.sent); load(); }
+  };
+
+  const inFamily = !!fam?.household_id;
+  return (
+    <div className="card">
+      <h3>{t.family}</h3>
+      <p className="hint">{t.famHint}</p>
+      {!inFamily ? (
+        <>
+          <div className="btnrow">
+            <button className="primary" onClick={start} disabled={!ready || busy}>{t.famStart}</button>
+          </div>
+          <label>{t.famJoinLabel}</label>
+          <div className="btnrow">
+            <input className="mono" value={entry} maxLength={6} placeholder="ABC234"
+              onChange={e => setEntry(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />
+            <button onClick={join} disabled={!ready || busy || entry.length !== 6}>{t.famJoin}</button>
+          </div>
+        </>
+      ) : (
+        <>
+          {fam.members.map((m: any) => (
+            <div key={m.anon_id} className="appt">
+              <div>
+                <span className="mono">{m.anon_id}</span>{' '}
+                {m.is_self && <span className="trust trust-active">{t.famYou}</span>}
+                {m.role === 'dependent' && <span className="trust trust-new">{t.famChild}</span>}
+                <div className="hint">
+                  {t['st_' + (m.status || 'unknown')] || m.status}
+                  {m.center ? ` · ${m.center}` : ''}{m.last_seen_day ? ` · ${m.last_seen_day}` : ''}
+                </div>
+              </div>
+              {m.my_dependent && <button className="sm" onClick={() => release(m.anon_id)}>{t.famRelease}</button>}
+            </div>
+          ))}
+          {fam.members.filter((m: any) => m.my_dependent).map((m: any) => (
+            <div key={'ci' + m.anon_id} className="row">
+              <div>
+                <label>{t.famCheckinFor} <span className="mono">{m.anon_id}</span></label>
+                <select defaultValue="" onChange={e => { if (e.target.value) { checkinFor(m.anon_id, e.target.value); e.target.value = ''; } }}>
+                  <option value="">{t.status}…</option>
+                  {STATUSES.map(s => <option key={s} value={s}>{t['st_' + s]}</option>)}
+                </select>
+              </div>
+            </div>
+          ))}
+          <div className="btnrow">
+            <button onClick={invite} disabled={busy || fam.members.length >= fam.max_members}>{t.famInvite}</button>
+            <button onClick={addChild} disabled={busy || fam.dependents_left <= 0}>{t.famAddChild}</button>
+            <button className="danger" onClick={leave} disabled={busy}>{t.famLeave}</button>
+          </div>
+          {code && (
+            <div className="secret">
+              <b className="mono big-id">{code}</b>
+              <p className="hint">{t.famCodeHint}</p>
+            </div>
+          )}
+        </>
+      )}
+      {child && (
+        <div className="secret">
+          <p>{t.famChildKeys}</p>
+          <div className="mono">{child.anon_id} · PIN {child.pin}</div>
+          <QRCodeSVG value={`${location.origin}/?rejoin=${child.rejoin_key}`} size={110} />
+          <p className="hint">{t.famChildHint}</p>
+          <button className="sm" onClick={() => setChild(null)}>{t.hide}</button>
+        </div>
+      )}
+      <p className="hint">{t.famSafety}</p>
+      {msg && <p className="err">{msg}</p>}
+    </div>
   );
 }
 
@@ -1332,6 +1587,32 @@ function Centers({ t }: { t: Record<string, string> }) {
             </tr>))}</tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+// Safeguards, stated openly: an anonymous register CAN be spammed, so we
+// publish what is done about it and what the current counts are. Hiding the
+// problem would make the public figures less trustworthy, not more.
+function Integrity({ t }: { t: Record<string, string> }) {
+  const [d, setD] = useState<any>(null);
+  useEffect(() => { fetch('/api/integrity').then(r => r.json()).then(setD).catch(() => {}); }, []);
+  if (!d) return null;
+  return (
+    <div className="card">
+      <h3>{t.qualityTitle}</h3>
+      <p className="hint">{t.qualityRule}</p>
+      <div className="kpis">
+        {(['verified', 'active', 'new', 'flagged'] as const).map(k => (
+          <div key={k} className="kpi">
+            <div className="kpi-n">{d.tiers?.[k] ?? 0}</div>
+            <div className="kpi-l">{t['tr_' + k]}</div>
+          </div>
+        ))}
+      </div>
+      <p className="hint">{t.trustLegend}</p>
+      {d.safeguards?.map((s: string) => <div key={s} className="hint mono">- {s}</div>)}
+      <p className="hint">{d.privacy_note}</p>
     </div>
   );
 }

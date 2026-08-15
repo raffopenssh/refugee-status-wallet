@@ -62,6 +62,47 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   master key in `server/keys.json` (gitignored, mode 600, `RS_KEYS` override;
   back up with the DB). Format `RSE1|iv|tag|ct`; legacy plaintext blobs are
   encrypted in place at startup (chain unaffected — hash covers doc_name only).
+- **PIN lock on "My case"**: the token in `localStorage` alone never opens a case.
+  `Unlock` asks for the PIN (`POST /api/unlock`, 5 tries per 15 min), and the
+  unlocked state lives in `sessionStorage` with a 1 h sliding idle window plus a
+  manual "Lock" button. Offline, the local session opens the case (the data is
+  already on the device). Pre-PIN legacy cases open and get nudged to set one.
+- **Anti-sybil** (`server/sybil.js`), three layers, none of which asks for a name:
+  1. *cost* — proof of work per registration (`GET /api/pow`, sha256 leading-zero
+     bits, single-use challenge, 10 min TTL). Base `RS_POW_BITS` (14 ≈ 1 s on a
+     cheap phone), +2 bits per case already created from the same network in 24 h,
+     capped at `RS_POW_MAX` (24). Invite-sticker claims skip PoW entirely, so a
+     whole centre behind one NAT still works. Client: `web/src/pow.ts`.
+  2. *worth* — trust tiers `verified` (staff sticker) > `active` (activity on ≥3
+     days spanning ≥7 days, or artefact + ≥2 days) > `new` > `flagged`. Only
+     verified+active count in `/api/stats`; `data_quality` and `/api/integrity`
+     publish the counting rule and the per-tier counts. `?include=all` returns the
+     unweighted figures so the filter itself is auditable.
+  3. *detection* — hourly correlation scan: same-network same-day bursts
+     (`RS_BURST_MIN`, default 6 creators) and GPS-cell/10-min clones
+     (`RS_CLONE_MIN`, default 3). Flags exclude a case from public table and
+     figures but never delete it, and are reversed once the case behaves like a
+     real person.
+  Privacy: no raw IP is stored, only `sha256(daily pepper + ip)`; pepper and hash
+  are deleted after 7 days (`ip_peppers`, `forgetOldSignals()`).
+- **Family linking** (`server/family.js`, `Family` in `App.tsx`): households group
+  the cases of people who travel together. Deliberately flat and defensive — no
+  owner, no admin, nothing an abusive relative or smuggler can hold over anyone:
+  - members see only what the public table already shows (id, status, centre,
+    last-seen **day**); never GPS, notes, documents or appointments;
+  - joining needs a single-use 6-character code, valid 10 minutes, typed by the
+    joiner (`/api/family/code`, `/api/family/join`, 5 attempts/h);
+  - leaving is unilateral and instant, no confirmation, no notice
+    (`/api/family/leave`); erasing a case also cuts its links;
+  - caps: 8 members per household, 4 dependents per guardian, one household per
+    case;
+  - membership never raises a trust tier. A `dependent` (small child, no phone)
+    inherits its guardian's tier, capped at `active`;
+  - a guardian's actions go into the **child's** chain marked `by guardian`, and
+    `/api/family/release` hands the case over with a fresh token/PIN the guardian
+    does not learn and cannot revoke;
+  - the sybil scan counts a household as **one** creator, so a real family of six
+    registering together is not flagged; each member still pays their own PoW.
 - **Offline proof**: `GET /api/proof/:anonId` (owner token) returns an
   Ed25519-signed `rsp1.<b64u payload>.<b64u sig>` snapshot (id, status, center,
   chain head/len — no GPS/notes). Verified in-browser via WebCrypto with cached

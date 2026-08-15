@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'rs-test-'));
 const PORT = 18787;
@@ -16,7 +17,7 @@ let proc;
 before(async () => {
   proc = spawn(process.execPath, ['index.js'], {
     cwd: new URL('.', import.meta.url).pathname,
-    env: { ...process.env, RS_DB: path.join(dir, 'test.db'), RS_KEYS: path.join(dir, 'keys.json'), PORT: String(PORT), RS_REG_LIMIT: '30' },
+    env: { ...process.env, RS_DB: path.join(dir, 'test.db'), RS_KEYS: path.join(dir, 'keys.json'), PORT: String(PORT), RS_REG_LIMIT: '100', RS_POW_BITS: '4', RS_POW_MAX: '10' },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise((ok, no) => {
@@ -33,15 +34,44 @@ const post = (p, body, hdrs = {}) => fetch(B + p, {
   body: JSON.stringify(body),
 });
 
+// Registration carries an anti-sybil proof of work (server/sybil.js). Tests run
+// with a small difficulty so this stays fast while the code path is exercised.
+function isSolution(challenge, nonce, bits) {
+  const h = crypto.createHash('sha256').update(`${challenge}:${nonce}`).digest();
+  let z = 0;
+  for (const b of h) { if (b === 0) { z += 8; continue; } z += Math.clz32(b) - 24; break; }
+  return z >= bits;
+}
+function solvePow(challenge, bits) {
+  for (let nonce = 0; ; nonce++) {
+    const h = crypto.createHash('sha256').update(`${challenge}:${nonce}`).digest();
+    let z = 0;
+    for (const b of h) { if (b === 0) { z += 8; continue; } z += Math.clz32(b) - 24; break; }
+    if (z >= bits) return String(nonce);
+  }
+}
+async function register(body = {}) {
+  const { challenge, bits } = await j(await fetch(B + '/api/pow'));
+  return j(await post('/api/register', { ...body, challenge, nonce: solvePow(challenge, bits) }));
+}
+
+// runs first: difficulty depends on how many cases this network made today
+test('pow difficulty escalates for repeated registrations from one network', async () => {
+  const first = await j(await fetch(B + '/api/pow'));
+  for (let i = 0; i < 3; i++) await register();
+  const later = await j(await fetch(B + '/api/pow'));
+  assert.ok(later.bits > first.bits, `difficulty must rise (${first.bits} -> ${later.bits})`);
+});
+
 test('stats reflects LATEST status per case (HAVING seq=MAX(seq) idiom)', async () => {
   // case walks reception -> detention -> released; stats must count it as released only
-  const { anon_id, token } = await j(await post('/api/register', {}));
+  const { anon_id, token } = await register();
   const H = { 'X-Case-Token': token };
   for (const status of ['reception', 'detention', 'released']) {
     const r = await post('/api/checkin', { anon_id, status }, H);
     assert.strictEqual(r.status, 200);
   }
-  const stats = await j(await fetch(B + '/api/stats'));
+  const stats = await j(await fetch(B + '/api/stats?include=all'));
   const get = s => stats.by_status.find(x => x.status === s)?.n ?? 0;
   assert.strictEqual(get('released'), 1, 'latest status must win');
   assert.strictEqual(get('reception'), 0, 'stale statuses must not be counted');
@@ -49,14 +79,14 @@ test('stats reflects LATEST status per case (HAVING seq=MAX(seq) idiom)', async 
 });
 
 test('audit chain intact after multiple events', async () => {
-  const { anon_id, token } = await j(await post('/api/register', {}));
+  const { anon_id, token } = await register();
   await post('/api/checkin', { anon_id, status: 'reception', note: 'x' }, { 'X-Case-Token': token });
   const a = await j(await fetch(`${B}/api/audit/${anon_id}`));
   assert.strictEqual(a.chain_intact, true);
 });
 
 test('consent grants read-only access, revoke closes it, access is logged', async () => {
-  const { anon_id, token } = await j(await post('/api/register', {}));
+  const { anon_id, token } = await register();
   const H = { 'X-Case-Token': token };
   const { code } = await j(await post('/api/consent', { anon_id }, H));
   assert.match(code, /^SHARE-/);
@@ -68,7 +98,7 @@ test('consent grants read-only access, revoke closes it, access is logged', asyn
 });
 
 test('appointments: owner creates, consent can view, done works', async () => {
-  const { anon_id, token } = await j(await post('/api/register', {}));
+  const { anon_id, token } = await register();
   const H = { 'X-Case-Token': token };
   const due = new Date(Date.now() + 7 * 864e5).toISOString();
   assert.strictEqual((await post('/api/appointment', { anon_id, due_ts: due, title: 'BFA interview' }, H)).status, 200);
@@ -84,7 +114,7 @@ test('appointments: owner creates, consent can view, done works', async () => {
 });
 
 test('erase wipes private data but keeps tombstone + chain', async () => {
-  const { anon_id, token } = await j(await post('/api/register', {}));
+  const { anon_id, token } = await register();
   const H = { 'X-Case-Token': token };
   await post('/api/checkin', { anon_id, status: 'detention', lat: 48.2, lon: 16.4, note: 'secret' }, H);
   await post('/api/erase', { anon_id }, H);
@@ -92,7 +122,7 @@ test('erase wipes private data but keeps tombstone + chain', async () => {
   for (const e of c.events) { assert.strictEqual(e.lat, null); assert.strictEqual(e.note, null); }
 });
 test('public table computes days_held from detention spans', async () => {
-  const { anon_id, token } = await j(await post('/api/register', {}));
+  const { anon_id, token } = await register();
   const H = { 'X-Case-Token': token };
   await post('/api/checkin', { anon_id, status: 'detention' }, H);
   const rows = await j(await fetch(B + '/api/public'));
@@ -107,7 +137,7 @@ test('public table computes days_held from detention spans', async () => {
 });
 
 test('ics calendar export: owner and consent access, valid VCALENDAR', async () => {
-  const { anon_id, token } = await j(await post('/api/register', {}));
+  const { anon_id, token } = await register();
   const H = { 'X-Case-Token': token };
   const due = new Date(Date.now() + 3 * 864e5).toISOString();
   await post('/api/appointment', { anon_id, due_ts: due, title: 'BFA interview; Vienna, 3rd floor' }, H);
@@ -125,13 +155,13 @@ test('ics calendar export: owner and consent access, valid VCALENDAR', async () 
 });
 
 test('stats includes detention_over_60d list', async () => {
-  const s = await j(await fetch(B + '/api/stats'));
+  const s = await j(await fetch(B + '/api/stats?include=all'));
   assert.ok(Array.isArray(s.detention_over_60d));
   assert.ok(Array.isArray(s.long_waits));
 });
 
 test('rejoin: link key + 6-digit PIN issues fresh token; wrong PIN locks out', async () => {
-  const reg = await j(await post('/api/register', { pin: '420420' }));
+  const reg = await register({ pin: '420420' });
   assert.strictEqual(reg.pin, '420420', 'chosen PIN accepted');
   assert.ok(reg.rejoin_key, 'rejoin key issued');
   // wrong pin
@@ -147,7 +177,7 @@ test('rejoin: link key + 6-digit PIN issues fresh token; wrong PIN locks out', a
   assert.ok(audit.chain_intact);
   assert.ok(audit.events.some(e => e.kind === 'rejoin'));
   // brute-force lockout after 5 wrong PINs
-  const reg2 = await j(await post('/api/register', {}));
+  const reg2 = await register();
   assert.match(reg2.pin, /^\d{6}$/, 'server assigns a 6-digit PIN');
   for (let i = 0; i < 5; i++) await post('/api/rejoin', { key: reg2.rejoin_key, pin: '999999' });
   const locked = await post('/api/rejoin', { key: reg2.rejoin_key, pin: reg2.pin });
@@ -155,7 +185,7 @@ test('rejoin: link key + 6-digit PIN issues fresh token; wrong PIN locks out', a
 });
 
 test('pin change keeps the QR/link valid; new_link rotates it', async () => {
-  const reg = await j(await post('/api/register', {}));
+  const reg = await register();
   const H = { 'X-Case-Token': reg.token };
   // default: PIN only. The QR/screenshot people carry must keep working.
   const changed = await j(await post('/api/pin', { anon_id: reg.anon_id, pin: '111111' }, H));
@@ -174,7 +204,7 @@ test('pin change keeps the QR/link valid; new_link rotates it', async () => {
 });
 
 test('documents are classified (bescheid etc.), chain stays intact', async () => {
-  const { anon_id, token } = await j(await post('/api/register', {}));
+  const { anon_id, token } = await register();
   const H = { 'X-Case-Token': token };
   const data = Buffer.from('fake-pdf').toString('base64');
   // explicit type wins
@@ -194,7 +224,7 @@ test('documents are classified (bescheid etc.), chain stays intact', async () =>
 });
 
 test('documents are encrypted at rest and decrypt on download', async () => {
-  const { anon_id, token } = await j(await post('/api/register', {}));
+  const { anon_id, token } = await register();
   const H = { 'X-Case-Token': token };
   const plain = 'very-private-document-contents';
   await post('/api/document', { anon_id, name: 'bescheid.pdf', mime: 'text/plain', data: Buffer.from(plain).toString('base64') }, H);
@@ -227,7 +257,7 @@ test('invite batches require a staff key', async () => {
 });
 
 test('offline proof: issued, verifiable, tamper detected', async () => {
-  const { anon_id, token } = await j(await post('/api/register', {}));
+  const { anon_id, token } = await register();
   const H = { 'X-Case-Token': token };
   await post('/api/checkin', { anon_id, status: 'reception' }, H);
   const p = await j(await fetch(`${B}/api/proof/${anon_id}`, { headers: H }));
@@ -243,10 +273,138 @@ test('offline proof: issued, verifiable, tamper detected', async () => {
   assert.strictEqual((await fetch(`${B}/api/proof/${anon_id}`)).status, 401);
 });
 
-// must run last: exhausts the per-IP registration limit (RS_REG_LIMIT=30)
+test('registration requires a valid proof of work', async () => {
+  // no PoW at all
+  const none = await post('/api/register', {});
+  assert.strictEqual(none.status, 400);
+  assert.strictEqual((await j(none)).need_pow, true);
+  // wrong nonce for a real challenge
+  const { challenge } = await j(await fetch(B + '/api/pow'));
+  const badNonce = (() => { for (let n = 0; ; n++) if (solvePow(challenge, 1) !== String(n) && !isSolution(challenge, n, 4)) return String(n); })();
+  assert.strictEqual((await post('/api/register', { challenge, nonce: badNonce })).status, 400);
+  // a challenge is single use: replaying the same solution fails
+  const c2 = await j(await fetch(B + '/api/pow'));
+  const nonce = solvePow(c2.challenge, c2.bits);
+  assert.strictEqual((await post('/api/register', { challenge: c2.challenge, nonce })).status, 200);
+  assert.strictEqual((await post('/api/register', { challenge: c2.challenge, nonce })).status, 400);
+});
+
+test('unlock: case on this device still needs the PIN', async () => {
+  const { anon_id, token } = await register({ pin: '314159' });
+  const H = { 'X-Case-Token': token };
+  assert.strictEqual((await post('/api/unlock', { anon_id, pin: '000000' }, H)).status, 401);
+  const ok = await post('/api/unlock', { anon_id, pin: '314159' }, H);
+  assert.strictEqual(ok.status, 200);
+  assert.strictEqual((await j(ok)).trust, 'new');
+  // a token alone from another case must not unlock this one
+  assert.strictEqual((await post('/api/unlock', { anon_id, pin: '314159' }, { 'X-Case-Token': 'nope' })).status, 401);
+});
+
+test('trust tiers: invite cases are verified, fresh self-made cases are new', async () => {
+  const staffKey = (await import('node:fs')).readFileSync(path.join(dir, 'staff-bootstrap.key'), 'utf8').trim();
+  const key = await j(await post('/api/invites', { count: 1 }, { 'X-Staff-Key': staffKey }));
+  const claim = await j(await post('/api/invite/claim', { key: key.keys[0], pin: '246810' }));
+  assert.strictEqual(claim.trust, 'verified');
+  const self = await register();
+  assert.strictEqual((await j(await fetch(`${B}/api/audit/${self.anon_id}`))).trust, 'new');
+  // headline stats ignore the unconfirmed case but the integrity endpoint counts it
+  const integrity = await j(await fetch(B + '/api/integrity'));
+  assert.ok(integrity.tiers.verified >= 1);
+  assert.ok(integrity.tiers.new >= 1);
+  const stats = await j(await fetch(B + '/api/stats'));
+  assert.ok(stats.data_quality.counted < stats.data_quality.total, 'new cases are excluded from figures');
+});
+
+test('family: join needs a live code, membership shows only public-level facts', async () => {
+  const a = await register({ pin: '111111' });
+  const b = await register({ pin: '222222' });
+  const HA = { 'X-Case-Token': a.token }, HB = { 'X-Case-Token': b.token };
+  await post('/api/checkin', { anon_id: b.anon_id, status: 'detention', lat: 48.1, lon: 16.3, note: 'secret note' }, HB);
+
+  assert.strictEqual((await post('/api/family/create', { anon_id: a.anon_id }, HA)).status, 200);
+  // a wrong code never joins anything
+  assert.strictEqual((await post('/api/family/join', { anon_id: b.anon_id, code: 'ZZZZZZ' }, HB)).status, 400);
+  const { code } = await j(await post('/api/family/code', { anon_id: a.anon_id }, HA));
+  assert.strictEqual((await post('/api/family/join', { anon_id: b.anon_id, code }, HB)).status, 200);
+  // single use: the same code cannot pull in a third person
+  const c = await register();
+  assert.strictEqual((await post('/api/family/join', { anon_id: c.anon_id, code }, { 'X-Case-Token': c.token })).status, 400);
+
+  const view = await j(await fetch(`${B}/api/family/${a.anon_id}`, { headers: HA }));
+  assert.strictEqual(view.members.length, 2);
+  const other = view.members.find(m => m.anon_id === b.anon_id);
+  assert.strictEqual(other.status, 'detention');
+  assert.strictEqual(other.last_seen_day.length, 10, 'day precision only');
+  const leaked = JSON.stringify(view);
+  assert.ok(!leaked.includes('secret note'), 'notes never cross the family link');
+  assert.ok(!leaked.includes('16.3'), 'GPS never crosses the family link');
+});
+
+test('family: leaving is unilateral and immediate', async () => {
+  const a = await register(), b = await register();
+  const HA = { 'X-Case-Token': a.token }, HB = { 'X-Case-Token': b.token };
+  await post('/api/family/create', { anon_id: a.anon_id }, HA);
+  const { code } = await j(await post('/api/family/code', { anon_id: a.anon_id }, HA));
+  await post('/api/family/join', { anon_id: b.anon_id, code }, HB);
+  assert.strictEqual((await post('/api/family/leave', { anon_id: b.anon_id }, HB)).status, 200);
+  const view = await j(await fetch(`${B}/api/family/${a.anon_id}`, { headers: HA }));
+  assert.strictEqual(view.members.length, 1, 'the leaver disappears at once');
+  const gone = await j(await fetch(`${B}/api/family/${b.anon_id}`, { headers: HB }));
+  assert.strictEqual(gone.household_id, null);
+  // and cannot be dragged back in without a fresh code typed by them
+  assert.strictEqual((await post('/api/family/join', { anon_id: b.anon_id, code }, HB)).status, 400);
+});
+
+test('family: dependents are guardian-bound, audited and releasable', async () => {
+  const parent = await register({ pin: '333333' });
+  const HP = { 'X-Case-Token': parent.token };
+  const pw = await j(await fetch(B + '/api/pow'));
+  const child = await j(await post('/api/family/dependent',
+    { anon_id: parent.anon_id, challenge: pw.challenge, nonce: solvePow(pw.challenge, pw.bits) }, HP));
+  assert.ok(child.anon_id && child.token && child.pin, 'child is a full case of its own');
+
+  // guardian may check in for the child; the event lands in the CHILD chain
+  assert.strictEqual((await post('/api/family/checkin',
+    { anon_id: parent.anon_id, child: child.anon_id, status: 'reception' }, HP)).status, 200);
+  const audit = await j(await fetch(`${B}/api/audit/${child.anon_id}`));
+  assert.strictEqual(audit.chain_intact, true);
+  const kid = await j(await fetch(`${B}/api/case/${child.anon_id}`, { headers: { 'X-Case-Token': child.token } }));
+  assert.ok(kid.events.some(e => e.kind === 'checkin' && e.note === 'by guardian'), 'guardian action is marked');
+
+  // a stranger cannot act for someone else's dependent
+  const stranger = await register();
+  assert.strictEqual((await post('/api/family/checkin',
+    { anon_id: stranger.anon_id, child: child.anon_id, status: 'free' }, { 'X-Case-Token': stranger.token })).status, 403);
+
+  // release: fresh secrets, guardianship gone, old guardian powerless
+  const rel = await j(await post('/api/family/release', { anon_id: parent.anon_id, child: child.anon_id }, HP));
+  assert.notStrictEqual(rel.token, child.token);
+  assert.strictEqual((await post('/api/family/checkin',
+    { anon_id: parent.anon_id, child: child.anon_id, status: 'free' }, HP)).status, 403);
+});
+
+test('family: a household counts as one creator in the burst scan', async () => {
+  // Six members of one family from the same network on the same day must not be
+  // flagged, while six unrelated fresh cases from the same burst are.
+  const head = await register();
+  const HH = { 'X-Case-Token': head.token };
+  await post('/api/family/create', { anon_id: head.anon_id }, HH);
+  const fam = [head.anon_id];
+  for (let i = 0; i < 5; i++) {
+    const m = await register();
+    const { code } = await j(await post('/api/family/code', { anon_id: head.anon_id }, HH));
+    assert.strictEqual((await post('/api/family/join', { anon_id: m.anon_id, code }, { 'X-Case-Token': m.token })).status, 200);
+    fam.push(m.anon_id);
+  }
+  const rows = await j(await fetch(B + '/api/public?include=flagged'));
+  const byId = new Map(rows.map(r => [r.anon_id, r]));
+  for (const id of fam) assert.notStrictEqual(byId.get(id)?.trust, 'flagged', `${id} must not be flagged`);
+});
+
+// must run last: exhausts the per-IP registration limit (RS_REG_LIMIT=100)
 test('register is rate-limited per IP', async () => {
   let got429 = false;
-  for (let i = 0; i < 35; i++) {
+  for (let i = 0; i < 130; i++) {
     if ((await post('/api/register', {})).status === 429) { got429 = true; break; }
   }
   assert.ok(got429, 'eventually returns 429');

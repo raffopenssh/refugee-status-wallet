@@ -1,0 +1,189 @@
+import { useState } from 'react';
+
+// Plain-language explanation of what this is and how each kind of person uses
+// it. Deliberately its own page next to the Impressum rather than help text
+// sprinkled through the app: people who are asked to trust an anonymous
+// register — refugees, lawyers, staff, journalists — need one place where the
+// whole mechanism is laid out, in the two languages the operator can stand
+// behind. The in-app UI itself is translated into eight languages.
+type L = 'de' | 'en';
+
+export default function About() {
+  const [l, setL] = useState<L>(() =>
+    (navigator.languages || [navigator.language]).some(x => x.toLowerCase().startsWith('de')) ? 'de' : 'en');
+  const c = l === 'de' ? DE : EN;
+  return (
+    <div className="card legal about" dir="ltr">
+      <div className="about-head">
+        <h2>{c.title}</h2>
+        <div className="btnrow">
+          <button className={`sm${l === 'de' ? ' primary' : ''}`} onClick={() => setL('de')}>Deutsch</button>
+          <button className={`sm${l === 'en' ? ' primary' : ''}`} onClick={() => setL('en')}>English</button>
+        </div>
+      </div>
+      <p className="lead">{c.lead}</p>
+
+      {c.sections.map(s => (
+        <section key={s.h}>
+          <h3>{s.h}</h3>
+          {s.p.map((x, i) => <p key={i}>{x}</p>)}
+          {s.steps && (
+            <ol className="flow">
+              {s.steps.map((x, i) => <li key={i}>{x}</li>)}
+            </ol>
+          )}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+type Sec = { h: string; p: string[]; steps?: string[] };
+
+const DE: { title: string; lead: string; sections: Sec[] } = {
+  title: 'Was diese App macht',
+  lead: 'refugeestatus.eu ist ein anonymes, fälschungssicheres Verzeichnis darüber, wo geflüchtete Menschen sind und wie lange sie warten. Es gibt keine Namen, keine Geburtsdaten, keine Aktenzeichen — und trotzdem einen Nachweis, den man vor Gericht und in der Öffentlichkeit verwenden kann.',
+  sections: [
+    {
+      h: 'Das Problem',
+      p: [
+        'Menschen verschwinden nicht spurlos, aber sie verschwinden aus dem Blickfeld: verlegt von einem Lager ins nächste, in Schubhaft genommen, abgeschoben. Wer draußen wartet — Angehörige, Anwältinnen, NGOs — weiß oft tagelang nicht, wo jemand ist. Und niemand führt eine unabhängige Statistik darüber, wie lange Menschen tatsächlich warten.',
+        'Ein Register, das Namen sammelt, wäre für genau diese Gruppe gefährlich. Deshalb sammelt diese App keine. Sie hält nur fest: eine zufällige Nummer, ein Zeitpunkt, ein Status, optional eine Einrichtung. Der Rest bleibt auf dem Gerät der betroffenen Person oder verschlüsselt auf dem Server.',
+      ],
+    },
+    {
+      h: 'Das Grundprinzip: nachträglich nicht änderbar',
+      p: [
+        'Jeder Eintrag wird an eine Kette gehängt: Der Hash eines Eintrags enthält den Hash des vorherigen. Wer einen alten Eintrag ändern oder löschen wollte, müsste alle folgenden ebenfalls neu berechnen — und das fällt sofort auf, weil jede Kette öffentlich nachprüfbar ist (`/api/audit/RS-XXXX-XXXX`).',
+        'Das schützt auch vor uns selbst: Der Betreiber dieser Seite kann nicht heimlich Wartezeiten verkürzen oder Fälle verschwinden lassen.',
+      ],
+    },
+    {
+      h: 'Für geflüchtete Menschen',
+      p: ['Kostenlos, ohne Namen, ohne Papiere, auf jedem Handy — auch geliehen, auch offline.'],
+      steps: [
+        'Fall anlegen: Du wählst nur eine 6-stellige PIN. Du bekommst sofort eine anonyme Nummer (RS-XXXX-XXXX) und einen QR-Code. Foto vom QR-Code machen oder ausdrucken — QR-Code plus PIN öffnen deinen Fall später auf jedem Gerät.',
+        'Check-in: Bei jedem Ortswechsel Status wählen (frei, Aufnahme, Haft, abgeschoben, entlassen). Die Einrichtung schlägt die App anhand deiner GPS-Position selbst vor; du bestätigst nur. Fehlt der Ort, kannst du ihn selbst eintragen.',
+        'Dokumente: Bescheide, Ladungen, Verfahrensanordnungen fotografieren. Sie liegen verschlüsselt auf dem Server, nur du kommst heran.',
+        'Termine: Einvernahmen und Fristen eintragen, als Kalenderdatei exportieren, auf dem Fallblatt ausdrucken.',
+        'Teilen: Für Beratungsstellen erzeugst du einen Freigabecode, der abläuft und den du jederzeit zurückziehen kannst. Du siehst, wer wann zugegriffen hat.',
+        'Familie: Wer gemeinsam reist, kann die Fälle verknüpfen. Alle sehen voneinander nur das, was ohnehin öffentlich ist — nie Notizen, GPS oder Dokumente. Austreten geht sofort und ohne Zustimmung der anderen.',
+        'Löschen: Ein Klick entfernt GPS, Notizen und Dokumente unwiderruflich und widerruft alle Freigaben. Ein anonymer Reststand bleibt für die Statistik.',
+      ],
+    },
+    {
+      h: 'Für Beratungsstellen, NGOs und Anwält:innen',
+      p: ['Zugriff gibt es nur mit Einwilligung, und die Einwilligung läuft ab.'],
+      steps: [
+        'Die betroffene Person erzeugt einen Freigabecode (Standard: 30 Tage) und gibt ihn dir — als Link oder abgetippt.',
+        'Mit dem Code siehst du die vollständige Fallgeschichte inklusive GPS und Dokumenten, schreibgeschützt.',
+        'Jeder Zugriff wird protokolliert und ist für die betroffene Person sichtbar. Das ist Absicht: Vertrauen entsteht durch Nachvollziehbarkeit, nicht durch Zusicherungen.',
+        'Für Eingaben und Beschwerden gibt es einen JSON-Export der gesamten Kette, den eine Gegenseite unabhängig nachrechnen kann.',
+        'Die Person kann den Code jederzeit widerrufen — auch wenn sie dir vorher vertraut hat.',
+      ],
+    },
+    {
+      h: 'Für Personal in Einrichtungen und Behörden',
+      p: ['Der einzige Weg, wie Personal auf Fälle einwirkt, ist die Ausgabe von Erstzugangs-Stickern. Personal sieht keine Falldaten.'],
+      steps: [
+        'Mit einem Staff-Key erzeugst du im Reiter „Hilfe" eine Charge von QR-Stickern. Die Schlüssel werden genau einmal angezeigt und nur als Hash gespeichert.',
+        'Sticker ausdrucken und in der Einrichtung ausgeben. Der Server weiß nicht, welcher Sticker zu welchem Fall wird — es gibt bewusst keine Verknüpfung.',
+        'Wer den Sticker scannt, wählt nur eine PIN. Der aufgedruckte QR-Code wird danach zum dauerhaften Wiedereinstiegs-Code.',
+        'Der Chargen-Status zeigt, welche Sticker benutzt wurden — mit auf den Tag gerundeter Zeit, damit sich daraus kein Fall rekonstruieren lässt.',
+        'Über Sticker angelegte Fälle gelten als „bestätigt" und zählen in den öffentlichen Zahlen. Personal kann außerdem von Nutzer:innen vorgeschlagene Einrichtungen bestätigen.',
+      ],
+    },
+    {
+      h: 'Für Öffentlichkeit, Presse und Forschung',
+      p: [
+        'Die öffentliche Tabelle zeigt anonyme Nummer, Status, Zeitstempel, Tage im System und gegebenenfalls die Einrichtung — nie GPS, Notizen oder Dokumente.',
+        'Die Statistik zählt bewusst nicht jeden Eintrag: Nur Fälle, die über echte Zeit hinweg Aktivität zeigen oder von Personal ausgegeben wurden, gehen in die Kennzahlen ein. Wie gezählt wird und wie viele Fälle je Stufe existieren, steht unter „Integrität" — inklusive der ungewichteten Zahlen, damit der Filter selbst überprüfbar ist.',
+        'Massenanlage wird aktiv erschwert: Rechenaufwand pro Registrierung, Vertrauensstufen und eine stündliche Korrelationsprüfung. Verdächtige Fälle werden markiert, nie gelöscht.',
+        'Jede Kette und jede Kennzahl ist über die offene API abrufbar. Wer den Zahlen nicht glaubt, kann sie nachrechnen.',
+      ],
+    },
+    {
+      h: 'Was wir nicht können und nicht wollen',
+      p: [
+        'Wir können nicht bestätigen, dass eine Person diejenige ist, die sie zu sein behauptet — das ist der Preis der Anonymität und ausdrücklich so gewollt.',
+        'Wir haben keinen Notruf und keine Alarmfunktion. Diese App holt niemanden aus der Haft. Bei rechtlichen Schritten ist sie eine Ergänzung zur Rechtsberatung, kein Ersatz.',
+        'Wir speichern keine IP-Adressen im Klartext, verwenden keine Cookies und keine Tracker.',
+        'Diese Anwendung ist in einer frühen Alpha-Phase. Verlass dich in kritischen Situationen nicht allein auf sie.',
+      ],
+    },
+  ],
+};
+
+const EN: { title: string; lead: string; sections: Sec[] } = {
+  title: 'What this app does',
+  lead: 'refugeestatus.eu is an anonymous, tamper-evident record of where refugees are and how long they wait. No names, no dates of birth, no file numbers — and still a record that holds up in court and in public.',
+  sections: [
+    {
+      h: 'The problem',
+      p: [
+        'People do not vanish without a trace, but they vanish from view: moved from one camp to the next, taken into detention, deported. Those waiting outside — relatives, lawyers, NGOs — often do not know for days where someone is. And nobody keeps an independent record of how long people actually wait.',
+        'A register that collects names would be dangerous for exactly this group. So this app collects none. It records only a random number, a timestamp, a status and optionally a facility. Everything else stays on the person\u2019s own device or encrypted on the server.',
+      ],
+    },
+    {
+      h: 'The core idea: it cannot be changed afterwards',
+      p: [
+        'Every entry is appended to a chain: the hash of an entry includes the hash of the one before it. Changing or deleting an old entry would mean recomputing every entry after it — and that is immediately visible, because every chain can be checked by anyone (`/api/audit/RS-XXXX-XXXX`).',
+        'This also protects against us: the operator of this site cannot quietly shorten waiting times or make cases disappear.',
+      ],
+    },
+    {
+      h: 'For refugees',
+      p: ['Free, no name, no papers, on any phone — borrowed phones and offline included.'],
+      steps: [
+        'Create a case: you only pick a 6-digit PIN. You immediately get an anonymous number (RS-XXXX-XXXX) and a QR code. Photograph or print the QR code — QR code plus PIN reopens your case on any device.',
+        'Check in: whenever you move, pick your situation (free, reception, detention, deported, released). The app works out the facility from your GPS position and you just confirm it. If the place is missing, you can add it yourself.',
+        'Documents: photograph decisions, summonses and procedural orders. They are stored encrypted; only you can open them.',
+        'Appointments: record interviews and deadlines, export them as a calendar file, print them on your case sheet.',
+        'Sharing: for a counselling service you create a share code that expires and that you can revoke at any time. You can see who accessed your case and when.',
+        'Family: people travelling together can link their cases. Members see only what is public anyway — never notes, GPS or documents. Leaving is instant and needs nobody\u2019s consent.',
+        'Erasure: one tap irreversibly removes GPS, notes and documents and revokes every share code. An anonymous remainder stays for the statistics.',
+      ],
+    },
+    {
+      h: 'For NGOs, counselling services and lawyers',
+      p: ['Access exists only with consent, and consent expires.'],
+      steps: [
+        'The person creates a share code (30 days by default) and gives it to you, as a link or typed out.',
+        'With the code you see the full case history including GPS and documents, read-only.',
+        'Every access is logged and visible to the person. That is deliberate: trust comes from traceability, not from assurances.',
+        'For submissions and complaints there is a JSON export of the whole chain that an opposing party can verify independently.',
+        'The person can revoke the code at any time — even after having trusted you.',
+      ],
+    },
+    {
+      h: 'For facility and agency staff',
+      p: ['The only way staff act on cases is by handing out first-login stickers. Staff see no case data.'],
+      steps: [
+        'With a staff key you generate a batch of QR stickers in the "Help" tab. The keys are shown exactly once and stored only as hashes.',
+        'Print the stickers and hand them out. The server does not know which sticker becomes which case — that link deliberately does not exist.',
+        'Whoever scans a sticker only picks a PIN. The printed QR code then becomes their permanent re-entry code.',
+        'Batch status shows which stickers were used, with the time rounded to the day so that no case can be reconstructed from it.',
+        'Cases created from stickers count as "verified" and are included in the public figures. Staff can also confirm facilities proposed by users.',
+      ],
+    },
+    {
+      h: 'For the public, press and research',
+      p: [
+        'The public table shows the anonymous number, status, timestamps, days in the system and possibly the facility — never GPS, notes or documents.',
+        'The statistics deliberately do not count every entry: only cases that show activity over real time, or that were issued by staff, feed the headline figures. The counting rule and the number of cases per tier are published under "Integrity", including the unweighted figures, so the filter itself can be audited.',
+        'Mass creation is actively made hard: computational cost per registration, trust tiers, and an hourly correlation scan. Suspicious cases are flagged, never deleted.',
+        'Every chain and every figure is available through the open API. If you do not believe the numbers, recompute them.',
+      ],
+    },
+    {
+      h: 'What we cannot and will not do',
+      p: [
+        'We cannot confirm that a person is who they claim to be — that is the price of anonymity, and it is intended.',
+        'There is no panic button and no alarm feature. This app does not get anyone out of detention. In legal matters it supplements legal advice; it does not replace it.',
+        'We store no plaintext IP addresses, use no cookies and no trackers.',
+        'This application is in an early alpha stage. Do not rely on it alone in critical situations.',
+      ],
+    },
+  ],
+};

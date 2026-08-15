@@ -550,11 +550,137 @@ footer { color: var(--faint); font-size: 12px; margin-top: 36px; line-height: 1.
   nav button .ic { display: none; }
 }
 
+/* --- Facility picker -------------------------------------------------------
+   Motion carries meaning here: the radar sweeps while the phone is taking a
+   fix, the answer pops in when it arrives, the tick draws itself once a place
+   is chosen. Someone who cannot read the label still sees the state change.
+   All of it collapses under prefers-reduced-motion (rule at the end). */
+.picker { display: block; }
+
+.loc-card {
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 12px 14px; margin: 6px 0 4px;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-md); box-shadow: var(--sh-1);
+}
+.loc-card.locating { align-items: center; border-style: dashed; background: var(--surface-2); }
+.loc-card.chosen { border-color: rgba(10, 125, 95, 0.35); background: var(--accent-soft); align-items: center; }
+.loc-card.chosen > button { margin-inline-start: auto; flex: none; }
+.loc-body { flex: 1; min-width: 0; }
+.loc-title { font-weight: 600; font-size: 15px; line-height: 1.35; color: var(--fg); }
+.loc-sub { font-size: 12.5px; color: var(--muted); }
+.loc-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.loc-ic { color: var(--accent); display: flex; padding-top: 2px; }
+.loc-ic.ok { color: var(--accent-ink); }
+
+.loc-note {
+  margin: 8px 0 4px; padding: 12px 14px;
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.loc-note h4 { margin: 0 0 4px; font-size: 14px; }
+
+.chip {
+  display: inline-flex; align-items: center; padding: 2px 9px;
+  border-radius: var(--r-full); background: var(--surface-2);
+  border: 1px solid var(--line); color: var(--fg-soft);
+  font-size: 11.5px; font-weight: 500; white-space: nowrap;
+}
+.loc-card.chosen .chip { background: rgba(255, 255, 255, 0.7); border-color: rgba(6, 97, 74, 0.18); }
+.chip.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
+
+.searchbox { margin-top: 4px; }
+
+.opt-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.opt {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  min-height: 52px; padding: 8px 12px; text-align: start;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-md); box-shadow: none; font-weight: 400;
+  animation: optIn 0.28s var(--ease) both;
+}
+.opt:hover { border-color: rgba(10, 125, 95, 0.4); background: var(--accent-soft); }
+.opt:active { transform: scale(0.99); }
+.opt-ic { color: var(--faint); display: flex; flex: none; }
+.opt:hover .opt-ic { color: var(--accent); }
+.opt-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.opt-name { font-size: 14px; font-weight: 500; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opt-sub { font-size: 11.5px; color: var(--muted); }
+
+/* radar: three rings breathing outward under a steady dot */
+.radar { flex: none; overflow: visible; }
+.radar-dot { fill: var(--accent); }
+.radar-ring {
+  fill: none; stroke: var(--accent); stroke-width: 2;
+  transform-origin: 24px 24px; opacity: 0;
+  animation: sweep 2.1s var(--ease) infinite;
+}
+.radar-ring.r2 { animation-delay: 0.7s; }
+.radar-ring.r3 { animation-delay: 1.4s; }
+
+/* the check mark on a chosen place draws itself once */
+.pin-ic .tick {
+  stroke-dasharray: 12; stroke-dashoffset: 12;
+  animation: draw 0.45s var(--ease) 0.1s forwards;
+}
+
+.skeleton {
+  height: 10px; width: 62%; margin-top: 7px; border-radius: var(--r-full);
+  background: linear-gradient(90deg, var(--line-soft), var(--line), var(--line-soft));
+  background-size: 200% 100%; animation: shimmer 1.4s linear infinite;
+}
+
+.pop { animation: pop 0.32s var(--ease) both; }
+.fade-in { animation: fadeIn 0.26s var(--ease) both; }
+.grow { animation: grow 0.3s var(--ease) both; }
+
+@keyframes sweep {
+  0% { transform: scale(0.5); opacity: 0.55; }
+  70% { opacity: 0.12; }
+  100% { transform: scale(2.5); opacity: 0; }
+}
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+@keyframes pop {
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes optIn {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes grow {
+  from { opacity: 0; transform: translateY(-4px) scaleY(0.96); transform-origin: top; }
+  to { opacity: 1; transform: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  .radar-ring { display: none; }
+  .pin-ic .tick { stroke-dashoffset: 0; }
 }
 
 @media print {
   header, nav, footer, .alpha, .starthint, .keep-actions, .keypanel .btnrow { display: none !important; }
   .card { box-shadow: none; border-color: #ccc; }
+}
+
+/* --- About page ----------------------------------------------------------- */
+.about-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.about-head h2 { margin: 0; }
+.about .lead { font-size: 15px; line-height: 1.6; color: var(--fg); margin: 12px 0 4px; }
+.about section { border-top: 1px solid var(--line-soft); margin-top: 18px; padding-top: 4px; }
+.about ol.flow { margin: 8px 0 4px; padding-inline-start: 0; list-style: none; counter-reset: flow; }
+.about ol.flow li {
+  counter-increment: flow; position: relative;
+  padding: 8px 0 8px 34px; font-size: 14px; line-height: 1.55; color: var(--fg-soft);
+  border-bottom: 1px solid var(--line-soft);
+}
+.about ol.flow li:last-child { border-bottom: 0; }
+.about ol.flow li::before {
+  content: counter(flow); position: absolute; left: 0; top: 8px;
+  width: 22px; height: 22px; border-radius: var(--r-full);
+  background: var(--accent-soft); color: var(--accent-ink);
+  font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center;
 }

@@ -16,6 +16,34 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
 
 - **No emojis anywhere in the UI.** Plain-text markers only (`[rs]`, `[doc]`, `!`, `OK`);
   the few icons are inline stroked SVG (`Icon`, `CloseIcon` in `App.tsx`).
+- **Facility (Einrichtung) from GPS**: the check-in no longer hands people a
+  dropdown of every camp in the country. `MyCase` holds one shared position
+  (`pos`/`locate`, one permission prompt for both check-in and picker);
+  `CenterPicker` calls `GET /api/centers/near?lat&lon` and offers the facility
+  the position falls inside (`MATCH_M` 900 m), else the nearest few as tappable
+  rows with distances plus a search box. Motion is stateful, not decorative:
+  `.radar` sweeps while the fix is taken, `.pop`/`.optIn` on arrival, the pin
+  tick draws itself once chosen; everything collapses under
+  `prefers-reduced-motion`.
+- **Community-proposed facilities**: `POST /api/centers/propose` (owner token +
+  GPS required, 3/day/case, near-duplicate names within the radius return the
+  existing row) inserts a centre with `status='proposed'`. It is usable for
+  check-ins immediately but marked everywhere. `POST /api/centers/:id/confirm`
+  counts only people whose own GPS is inside the radius; `RS_CENTER_CONFIRMS`
+  (default 3) independent confirmations promote it to `confirmed`, or staff
+  decide via `POST /api/centers/:id/review` (`X-Staff-Key`). Confirmations are
+  stored as `sha256(center_id|anon_id)` — enough to stop double voting, not
+  enough to read back a case. The proposal lands in the proposer's chain as
+  `center_proposed` with the name only, no coordinates.
+- **About page** (`web/src/About.tsx`, footer + Help): DE/EN toggle, explains
+  the mechanism and the flows for each kind of user (refugees, NGOs/lawyers,
+  staff, public/press) plus what the project deliberately cannot do. Prose
+  lives in the component, not in `i18n.ts` — it is two languages by design.
+- **Favicon/app icon**: Lucide `map-pin-check` on `--accent` (`web/public/favicon.svg`,
+  `mark.svg` is the same glyph unboxed). Raster sizes are generated from it:
+  `convert -background none -density 400 favicon.svg -resize NxN icon-N.png`
+  (plus `apple-touch-icon.png` and a multi-size `favicon.ico`). Theme colour is
+  `#0a7d5f` in `index.html` and the manifest.
 - **Design system lives in `web/src/index.css`** — CSS custom properties for
   color/radius/shadow/easing (`--accent`, `--r-md`, `--sh-1`, `--ease`, …).
   Use them; do not hardcode hex values or ad-hoc radii in components.
@@ -37,7 +65,8 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
 - IDs use a confusion-free alphabet (no 0/O/1/I/L).
 - i18n in `web/src/i18n.ts` (en, de, ar, fa, so, ps, fr, uk); RTL handled via `dir`.
 - Centers seeded in `server/db.js` (Austria: reception, detention/PAZ,
-  federal care incl. container-only facilities). Add countries there.
+  federal care incl. container-only facilities). Add countries there; anything
+  missing can also be proposed from the app (see facility notes above).
 - **One-stop My case**: no welcome/two-step. New visitors land on "pick a
   6-digit PIN" and the case exists (`POST /api/register` with the chosen PIN);
   the result is a single `KeepCard` (QR + link + PIN) with real save actions
@@ -55,9 +84,12 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   (`POST /api/invite/claim`); the printed QR then doubles as the rejoin QR.
   Batch status (`GET /api/invites/:batchId`) shows per-sticker used/unused with
   claim time truncated to the day, so stickers stay unlinkable to cases.
-- **Staff keys**: `POST /api/invites` requires `X-Staff-Key`. Keys stored as
-  sha256 in `staff_keys`; bootstrap key written once to `staff-bootstrap.key`
-  next to the DB; mint/list/revoke via `/api/staff/keys` (delegation).
+- **Staff keys**: `POST /api/invites` and `/api/centers/:id/review` require
+  `X-Staff-Key`. Keys stored as sha256 in `staff_keys`; bootstrap key written
+  once to `staff-bootstrap.key` next to the DB; mint/list/revoke via
+  `/api/staff/keys` (delegation). Keys handed out for the pilot are in
+  `staff-keys-handout.txt` (gitignored, mode 600) — the server cannot show a
+  key again, so that file is the only copy.
 - **Docs encrypted at rest**: AES-256-GCM with per-case HKDF subkey from the
   master key in `server/keys.json` (gitignored, mode 600, `RS_KEYS` override;
   back up with the DB). Format `RSE1|iv|tag|ct`; legacy plaintext blobs are

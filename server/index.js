@@ -408,8 +408,131 @@ app.get('/api/public/:anonId', (req, res) => {
   res.json({ anon_id: req.params.anonId, events });
 });
 
-app.get('/api/centers', (_req, res) => {
-  res.json(db.prepare('SELECT * FROM centers ORDER BY country, type, name').all());
+// --- Centres -----------------------------------------------------------------
+// Listing supports ?lat=&lon=: every row then carries its distance in metres and
+// the list is sorted nearest-first, which is what the check-in form uses to
+// preselect the facility instead of asking a frightened person to find their own
+// camp in a dropdown of dozens.
+const R_EARTH = 6371000;
+function distM(a, b, c, d) {
+  const rad = x => (x * Math.PI) / 180;
+  const dLat = rad(c - a), dLon = rad(d - b);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a)) * Math.cos(rad(c)) * Math.sin(dLon / 2) ** 2;
+  return Math.round(2 * R_EARTH * Math.asin(Math.min(1, Math.sqrt(h))));
+}
+// A reception centre is a compound, and phone GPS indoors is bad: 900 m is close
+// enough to say "you are probably here", far enough to survive a concrete roof.
+const MATCH_M = 900;
+const CENTER_TYPES = ['reception', 'detention', 'federal_care', 'private', 'other'];
+// How many independent people from the same spot make a proposed centre real
+// without staff involvement.
+const CONFIRMS_NEEDED = Number(process.env.RS_CENTER_CONFIRMS ?? 3);
+
+function listCenters(lat, lon) {
+  const rows = db.prepare('SELECT * FROM centers ORDER BY country, type, name').all();
+  const conf = db.prepare('SELECT center_id, COUNT(*) n FROM center_confirmations GROUP BY center_id').all();
+  const cmap = new Map(conf.map(r => [r.center_id, r.n]));
+  const out = rows.map(r => ({
+    ...r,
+    confirmations: cmap.get(r.id) || 0,
+    distance_m: lat != null && r.lat != null ? distM(lat, lon, r.lat, r.lon) : null,
+  }));
+  if (lat != null) out.sort((a, b) => (a.distance_m ?? 1e12) - (b.distance_m ?? 1e12));
+  return out;
+}
+
+app.get('/api/centers', (req, res) => {
+  const lat = req.query.lat != null && req.query.lat !== '' ? Number(req.query.lat) : null;
+  const lon = req.query.lon != null && req.query.lon !== '' ? Number(req.query.lon) : null;
+  const ok = Number.isFinite(lat) && Number.isFinite(lon);
+  const rows = listCenters(ok ? lat : null, ok ? lon : null);
+  const near = ok ? rows.filter(r => r.distance_m != null && r.distance_m <= MATCH_M) : [];
+  res.json(rows.map(r => ({ ...r, near: near.includes(r) })));
+});
+
+// What is at these coordinates? Used by the check-in form right after the phone
+// returns a fix. Returns the best match (if any) plus the runners-up, so the UI
+// can say "you seem to be at X" and still offer alternatives.
+app.get('/api/centers/near', (req, res) => {
+  const lat = Number(req.query.lat), lon = Number(req.query.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return res.status(400).json({ error: 'lat and lon required' });
+  const rows = listCenters(lat, lon).filter(r => r.distance_m != null);
+  const near = rows.filter(r => r.distance_m <= MATCH_M);
+  res.json({
+    match: near[0] || null,
+    near: near.slice(0, 5),
+    nearest: rows.slice(0, 5),
+    match_radius_m: MATCH_M,
+    confirms_needed: CONFIRMS_NEEDED,
+  });
+});
+
+// Propose a facility that is not in the list yet (owner token required, so a
+// drive-by cannot pollute the register). The entry is immediately usable for
+// check-ins but stays marked 'proposed' until staff approve it or
+// RS_CENTER_CONFIRMS people confirm it from the same place.
+app.post('/api/centers/propose', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const name = String(req.body?.name || '').trim().slice(0, 120);
+  if (name.length < 3) return res.status(400).json({ error: 'name required' });
+  const type = CENTER_TYPES.includes(req.body?.type) ? req.body.type : 'other';
+  const country = String(req.body?.country || 'AT').toUpperCase().slice(0, 2);
+  const lat = Number(req.body?.lat), lon = Number(req.body?.lon);
+  const hasGps = Number.isFinite(lat) && Number.isFinite(lon);
+  if (!hasGps) return res.status(400).json({ error: 'gps position required to propose a facility' });
+  // Don't create near-duplicates: if something with a similar name is already
+  // within the match radius, hand that back instead.
+  const dup = listCenters(lat, lon).find(r =>
+    r.distance_m != null && r.distance_m <= MATCH_M &&
+    r.name.toLowerCase().replace(/[^a-z]/g, '').includes(name.toLowerCase().replace(/[^a-z]/g, '').slice(0, 8)));
+  if (dup) return res.json({ ...dup, duplicate_of: dup.id });
+  // rate limit: 3 proposals per case per day, no more
+  const since = new Date(Date.now() - 864e5).toISOString();
+  const mine = db.prepare("SELECT COUNT(*) c FROM events WHERE anon_id=? AND kind='center_proposed' AND ts > ?").get(anon_id, since).c;
+  if (mine >= 3) return res.status(429).json({ error: 'too many proposals today' });
+
+  const info = db.prepare(`INSERT INTO centers (country,name,type,operator,lat,lon,notes,status,created_at)
+    VALUES (?,?,?,?,?,?,?, 'proposed', ?)`)
+    .run(country, name, type, String(req.body?.operator || '').slice(0, 120) || null, lat, lon,
+      String(req.body?.notes || '').slice(0, 300) || null, new Date().toISOString());
+  const id = info.lastInsertRowid;
+  db.prepare('INSERT OR IGNORE INTO center_confirmations (center_id, voter_hash, ts) VALUES (?,?,?)')
+    .run(id, sha256(id + '|' + anon_id), new Date().toISOString());
+  // The proposal goes into the proposer's own chain (name only, no coordinates:
+  // the chain is publicly auditable).
+  appendEvent({ anon_id, kind: 'center_proposed', note: `proposed facility: ${name}` });
+  res.json({ ...listCenters(lat, lon).find(r => r.id === id) });
+});
+
+// Confirm a proposed facility. Only counts if the confirmer is physically there
+// (their GPS must fall inside the match radius) and has not confirmed before.
+app.post('/api/centers/:id/confirm', (req, res) => {
+  const anon_id = auth(req);
+  if (!anon_id) return res.status(401).json({ error: 'invalid id or token' });
+  const c = db.prepare('SELECT * FROM centers WHERE id=?').get(Number(req.params.id));
+  if (!c) return res.status(404).json({ error: 'unknown facility' });
+  const lat = Number(req.body?.lat), lon = Number(req.body?.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return res.status(400).json({ error: 'gps position required' });
+  if (c.lat == null || distM(lat, lon, c.lat, c.lon) > MATCH_M)
+    return res.status(400).json({ error: 'you are not at this facility' });
+  db.prepare('INSERT OR IGNORE INTO center_confirmations (center_id, voter_hash, ts) VALUES (?,?,?)')
+    .run(c.id, sha256(c.id + '|' + anon_id), new Date().toISOString());
+  const n = db.prepare('SELECT COUNT(*) c FROM center_confirmations WHERE center_id=?').get(c.id).c;
+  if (n >= CONFIRMS_NEEDED && c.status === 'proposed')
+    db.prepare("UPDATE centers SET status='confirmed' WHERE id=?").run(c.id);
+  res.json({ ok: true, confirmations: n, confirms_needed: CONFIRMS_NEEDED, status: n >= CONFIRMS_NEEDED ? 'confirmed' : c.status });
+});
+
+// Staff can confirm or reject a proposal outright.
+app.post('/api/centers/:id/review', (req, res) => {
+  if (!staffAuth(req)) return res.status(401).json({ error: 'staff key required' });
+  const id = Number(req.params.id);
+  const approve = req.body?.approve !== false;
+  const c = db.prepare('SELECT id, status FROM centers WHERE id=?').get(id);
+  if (!c) return res.status(404).json({ error: 'unknown facility' });
+  db.prepare('UPDATE centers SET status=? WHERE id=?').run(approve ? 'confirmed' : 'rejected', id);
+  res.json({ ok: true, id, status: approve ? 'confirmed' : 'rejected' });
 });
 
 function consentAccess(req, anonId, action) {

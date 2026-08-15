@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, Fragment, type ReactNode } from 'react';
 import Legal from './Legal';
+import About from './About';
 import { QRCodeSVG } from 'qrcode.react';
 import { LANGS, RTL, T, WHY, type Lang } from './i18n';
 import { decodeQrFile, scanCamera, parseRejoin } from './qr';
@@ -10,13 +11,18 @@ import './index.css';
 
 type Trust = 'verified' | 'active' | 'new' | 'flagged';
 
-type Tab = 'public' | 'mycase' | 'centers' | 'stats' | 'help' | 'impressum' | 'datenschutz';
+type Tab = 'public' | 'mycase' | 'centers' | 'stats' | 'help' | 'about' | 'impressum' | 'datenschutz';
 type PubRow = {
   anon_id: string; status: string | null; last_seen: string | null; checkins: number;
   center: string | null; center_type: string | null; days_in_system: number;
   days_held: number; activity: [string, string][]; trust?: Trust;
 };
-type Center = { id: number; country: string; name: string; type: string; operator: string; notes: string };
+type Center = {
+  id: number; country: string; name: string; type: string; operator: string; notes: string;
+  // added with the GPS/community facility feature
+  status?: 'confirmed' | 'proposed' | 'rejected'; confirmations?: number;
+  distance_m?: number | null; near?: boolean; lat?: number | null; lon?: number | null;
+};
 type Appt = { id: number; due_ts: string; title: string; done: number };
 
 const STATUSES = ['free', 'reception', 'detention', 'deported', 'released', 'unknown'] as const;
@@ -213,13 +219,14 @@ export default function App() {
         ? <Caseworker t={t} anonId={params.get('id')!} share={params.get('share')!} />
         : <MyCase t={t} lang={lang} presetId={params.get('id') || undefined} rejoinKey={rejoinKey} inviteKey={inviteKey} />)}
       {tab === 'centers' && <Centers t={t} />}
-      {tab === 'help' && <><Help /><Integrity t={t} /><ProofChecker t={t} /><BatchTool t={t} /></>}
+      {tab === 'help' && <><AboutLink t={t} onOpen={() => setTab('about')} /><Help /><Integrity t={t} /><ProofChecker t={t} /><BatchTool t={t} /></>}
+      {tab === 'about' && <About />}
       {tab === 'impressum' && <Legal page="impressum" />}
       {tab === 'datenschutz' && <Legal page="datenschutz" />}
       <footer>
         {t.privacy}
         <div className="legal-links">
-          <a onClick={() => setTab('impressum')}>Impressum</a> · <a onClick={() => setTab('datenschutz')}>Datenschutz</a>
+          <a onClick={() => setTab('about')}>{t.about}</a> · <a onClick={() => setTab('impressum')}>Impressum</a> · <a onClick={() => setTab('datenschutz')}>Datenschutz</a>
         </div>
       </footer>
     </div>
@@ -1067,12 +1074,24 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
   const hdrs = { 'Content-Type': 'application/json', 'X-Case-Token': token };
   const ready = !!(anonId && token);
 
-  const gps = async (): Promise<{ lat: number | null; lon: number | null }> => {
-    if (!useGps || !navigator.geolocation) return { lat: null, lon: null };
+  // One shared position for the whole form: the check-in attaches it, and the
+  // facility picker uses it to work out where the person actually is. Asking
+  // the phone twice would mean two permission prompts and two GPS warm-ups.
+  const [pos, setPos] = useState<{ lat: number; lon: number } | null>(null);
+  const locate = async (): Promise<{ lat: number; lon: number } | null> => {
+    if (!navigator.geolocation) return null;
     try {
-      const p = await new Promise<GeolocationPosition>((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { timeout: 8000 }));
-      return { lat: p.coords.latitude, lon: p.coords.longitude };
-    } catch { return { lat: null, lon: null }; }
+      const p = await new Promise<GeolocationPosition>((ok, no) =>
+        navigator.geolocation.getCurrentPosition(ok, no, { timeout: 8000, maximumAge: 60000 }));
+      const v = { lat: p.coords.latitude, lon: p.coords.longitude };
+      setPos(v);
+      return v;
+    } catch { return null; }
+  };
+
+  const gps = async (): Promise<{ lat: number | null; lon: number | null }> => {
+    if (!useGps) return { lat: null, lon: null };
+    return pos || (await locate()) || { lat: null, lon: null };
   };
 
   const checkin = async () => {
@@ -1210,11 +1229,8 @@ function MyCase({ t, lang, presetId, rejoinKey, inviteKey }: { t: Record<string,
         <select value={status} onChange={e => setStatus(e.target.value)}>
           {STATUSES.map(s => <option key={s} value={s}>{t['st_' + s]}</option>)}
         </select>
-        <label>{t.center}</label>
-        <select value={centerId} onChange={e => setCenterId(e.target.value)}>
-          <option value="">{t.none}</option>
-          {centers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <CenterPicker t={t} centers={centers} setCenters={setCenters} value={centerId}
+          onChange={setCenterId} useGps={useGps} pos={pos} locate={locate} anonId={anonId} token={token} />
         <label>{t.note}</label>
         <input value={note} onChange={e => setNote(e.target.value)} />
         <label><input type="checkbox" style={{ width: 'auto' }} checked={useGps} onChange={e => setUseGps(e.target.checked)} /> {t.useGps}</label>
@@ -1571,6 +1587,254 @@ function Caseworker({ t, anonId, share }: { t: Record<string, string>; anonId: s
   );
 }
 
+// Facility picker. The old version was a bare dropdown of every centre in the
+// country, which is a bad thing to hand a person who has just arrived at a place
+// whose official name they may never have heard. Instead:
+//   1. ask the phone where it is, look that up server-side, and offer the
+//      facility the position falls inside (~900 m);
+//   2. if nothing matches, show the nearest few as tappable rows with distances,
+//      plus a searchable full list;
+//   3. if the place is genuinely not in the register, let the person add it —
+//      the entry is marked unconfirmed until staff or other people who are
+//      physically at the same spot confirm it.
+// The motion is deliberate: a radar sweep while the fix is being taken, then
+// the answer slides in. It tells someone who cannot read the label that the
+// phone is doing something and when it stopped.
+function fmtDist(m?: number | null) {
+  if (m == null) return '';
+  return m < 1000 ? `${m} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
+}
+
+function Radar() {
+  return (
+    <svg className="radar" viewBox="0 0 48 48" width="44" height="44" aria-hidden="true">
+      <circle className="radar-ring" cx="24" cy="24" r="8" />
+      <circle className="radar-ring r2" cx="24" cy="24" r="8" />
+      <circle className="radar-ring r3" cx="24" cy="24" r="8" />
+      <circle className="radar-dot" cx="24" cy="24" r="4" />
+    </svg>
+  );
+}
+
+function PinIcon({ done }: { done?: boolean }) {
+  return (
+    <svg className={`pin-ic${done ? ' done' : ''}`} width="22" height="22" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M19.43 12.94c.36-.97.57-1.96.57-2.94a8 8 0 1 0-16 0c0 5 5.54 10.2 7.4 11.8a1 1 0 0 0 1.2 0q.42-.35.81-.73" />
+      <circle cx="12" cy="10" r="3" />
+      {done && <path className="tick" d="m16 18 2 2 4-4" />}
+    </svg>
+  );
+}
+
+function CenterPicker({ t, centers, setCenters, value, onChange, useGps, pos, locate, anonId, token }: {
+  t: Record<string, string>; centers: Center[]; setCenters: (c: Center[]) => void;
+  value: string; onChange: (v: string) => void; useGps: boolean;
+  pos: { lat: number; lon: number } | null;
+  locate: () => Promise<{ lat: number; lon: number } | null>;
+  anonId: string; token: string;
+}) {
+  const [state, setState] = useState<'idle' | 'locating' | 'guess' | 'nomatch' | 'manual'>('idle');
+  const [guess, setGuess] = useState<Center | null>(null);
+  const [nearest, setNearest] = useState<Center[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [q, setQ] = useState('');
+  const [msg, setMsg] = useState('');
+  const asked = useRef(false);
+  const hdrs = { 'Content-Type': 'application/json', 'X-Case-Token': token };
+
+  const detect = async () => {
+    setState('locating'); setMsg(''); setGuess(null);
+    const p = pos || (await locate());
+    if (!p) { setState('nomatch'); return; }
+    try {
+      const r = await fetch(`/api/centers/near?lat=${p.lat}&lon=${p.lon}`);
+      const d = await r.json();
+      setNearest(d.nearest || []);
+      if (d.match) { setGuess(d.match); setState('guess'); }
+      else setState('nomatch');
+    } catch { setState('nomatch'); }
+  };
+
+  // Detect once, automatically, but only if the person left GPS on and has not
+  // already picked a facility by hand.
+  useEffect(() => {
+    if (asked.current || !useGps || value) return;
+    asked.current = true;
+    detect();
+  }, [useGps]);
+
+  // Remember the object we picked (not just the id): the plain /api/centers list
+  // carries no distance, and dropping the "37 m" chip the moment you confirm
+  // looks like the app forgot what it just told you.
+  const [picked, setPicked] = useState<Center | null>(null);
+  const byId = (id: string) => centers.find(c => String(c.id) === id) || null;
+  const selected = picked && String(picked.id) === value ? picked : byId(value);
+  const accept = (c: Center) => { setPicked(c); onChange(String(c.id)); setState('manual'); setMsg(''); };
+  const clear = () => { setPicked(null); onChange(''); setState('manual'); };
+
+  const confirmExisting = async (c: Center) => {
+    const p = pos || (await locate());
+    if (!p) { setMsg(t.centerNeedGps); return; }
+    const r = await fetch(`/api/centers/${c.id}/confirm`, {
+      method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId, ...p }),
+    });
+    setMsg(r.ok ? t.centerConfirmed : (await r.json()).error);
+    if (r.ok) fetch('/api/centers').then(x => x.json()).then(setCenters);
+  };
+
+  // Options for the manual list: nearest first when we have a fix, else all,
+  // narrowed by the search box once the person types.
+  const pool = nearest.length && !q ? nearest : centers;
+  const list = q
+    ? centers.filter(c => c.name.toLowerCase().includes(q.toLowerCase())).slice(0, 12)
+    : pool.slice(0, 6);
+
+  return (
+    <div className="picker">
+      <label>{t.center}</label>
+
+      {state === 'locating' && (
+        <div className="loc-card locating">
+          <Radar />
+          <div><div className="loc-title">{t.locating}</div>
+            <div className="loc-sub skeleton" /></div>
+        </div>
+      )}
+
+      {state === 'guess' && guess && (
+        <div className="loc-card pop">
+          <span className="loc-ic"><PinIcon /></span>
+          <div className="loc-body">
+            <div className="loc-sub">{t.locGuess}</div>
+            <div className="loc-title">{guess.name}</div>
+            <div className="loc-meta">
+              {guess.distance_m != null && <span className="chip">{fmtDist(guess.distance_m)}</span>}
+              <span className="chip">{t['ck_' + guess.type] || guess.type}</span>
+              {guess.status === 'proposed' && <span className="chip warn">{t.centerProposed}</span>}
+            </div>
+            <div className="btnrow">
+              <button className="primary sm" onClick={() => accept(guess)}>{t.locConfirm}</button>
+              <button className="sm ghost" onClick={() => { setState('manual'); setGuess(null); }}>{t.locNotHere}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Chosen: a calm confirmed row with a drawn tick, and one tap to change. */}
+      {selected && state !== 'guess' && state !== 'locating' && (
+        <div className="loc-card chosen pop">
+          <span className="loc-ic ok"><PinIcon done /></span>
+          <div className="loc-body">
+            <div className="loc-title">{selected.name}</div>
+            <div className="loc-meta">
+              {selected.distance_m != null && <span className="chip">{fmtDist(selected.distance_m)}</span>}
+              <span className="chip">{t['ck_' + selected.type] || selected.type}</span>
+              {selected.status === 'proposed' && <span className="chip warn">{t.centerProposed}</span>}
+            </div>
+          </div>
+          <button className="sm ghost" onClick={clear}>{t.locNotHere}</button>
+        </div>
+      )}
+
+      {!selected && (state === 'manual' || state === 'nomatch' || state === 'idle') && (
+        <div className="fade-in">
+          {state === 'nomatch' && (
+            <p className="hint">{useGps ? t.locNoMatch : t.locOff}</p>
+          )}
+          <input className="searchbox" value={q} onChange={e => setQ(e.target.value)}
+            placeholder={t.centerSearch} />
+          <div className="opt-list">
+            {list.map((c, i) => (
+              <button key={c.id} className="opt" style={{ animationDelay: `${i * 35}ms` }}
+                onClick={() => accept(c)}>
+                <span className="opt-ic"><PinIcon /></span>
+                <span className="opt-main">
+                  <span className="opt-name">{c.name}</span>
+                  <span className="opt-sub">
+                    {t['ck_' + c.type] || c.type}
+                    {c.status === 'proposed' ? ` \u00b7 ${t.centerProposed}` : ''}
+                  </span>
+                </span>
+                {c.distance_m != null && <span className="chip">{fmtDist(c.distance_m)}</span>}
+              </button>
+            ))}
+            {!list.length && <p className="hint">{t.locNoMatch}</p>}
+          </div>
+          <div className="btnrow">
+            <button className="sm ghost" onClick={detect}>{t.locRetry}</button>
+            <button className="sm ghost" onClick={() => setAdding(a => !a)}>{t.centerOther}</button>
+            <button className="sm ghost" onClick={clear}>{t.none}</button>
+          </div>
+        </div>
+      )}
+
+      {/* A facility somebody else proposed can be corroborated by anyone who is
+          standing in it — three independent confirmations promote it. */}
+      {selected?.status === 'proposed' && (
+        <div className="loc-note fade-in">
+          <p className="hint">{t.centerProposedHint}</p>
+          <button className="sm" onClick={() => confirmExisting(selected)}>{t.centerConfirmBtn}</button>
+        </div>
+      )}
+
+      {adding && (
+        <AddCenter t={t} anonId={anonId} token={token} pos={pos} locate={locate}
+          onCancel={() => setAdding(false)}
+          onAdded={c => {
+            setAdding(false); setState('manual'); setQ('');
+            fetch('/api/centers').then(x => x.json()).then(list_ => { setCenters(list_); onChange(String(c.id)); });
+            setMsg(t.centerAdded);
+          }} />
+      )}
+      {msg && <p className={msg === t.centerConfirmed || msg === t.centerAdded ? 'ok' : 'err'}>{msg}</p>}
+    </div>
+  );
+}
+
+function AddCenter({ t, anonId, token, pos, locate, onAdded, onCancel }: {
+  t: Record<string, string>; anonId: string; token: string;
+  pos: { lat: number; lon: number } | null;
+  locate: () => Promise<{ lat: number; lon: number } | null>;
+  onAdded: (c: Center) => void; onCancel: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState('reception');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    setBusy(true); setErr('');
+    const p = pos || (await locate());
+    if (!p) { setErr(t.centerNeedGps); setBusy(false); return; }
+    const r = await fetch('/api/centers/propose', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Case-Token': token },
+      body: JSON.stringify({ anon_id: anonId, name, type: kind, ...p }),
+    });
+    setBusy(false);
+    if (r.ok) onAdded(await r.json()); else setErr((await r.json()).error);
+  };
+
+  return (
+    <div className="loc-note grow">
+      <h4>{t.centerAdd}</h4>
+      <p className="hint">{t.centerAddHint}</p>
+      <label>{t.centerName}</label>
+      <input value={name} onChange={e => setName(e.target.value)} maxLength={120} />
+      <label>{t.centerKind}</label>
+      <select value={kind} onChange={e => setKind(e.target.value)}>
+        {['reception', 'detention', 'federal_care', 'private', 'other'].map(k =>
+          <option key={k} value={k}>{t['ck_' + k]}</option>)}
+      </select>
+      <div className="btnrow">
+        <button className="primary sm" disabled={busy || name.trim().length < 3} onClick={submit}>{t.centerAddBtn}</button>
+        <button className="sm ghost" onClick={onCancel}>{t.back}</button>
+      </div>
+      {err && <p className="err">{err}</p>}
+    </div>
+  );
+}
+
 function Centers({ t }: { t: Record<string, string> }) {
   const [rows, setRows] = useState<Center[]>([]);
   useEffect(() => { fetch('/api/centers').then(r => r.json()).then(setRows); }, []);
@@ -1581,12 +1845,19 @@ function Centers({ t }: { t: Record<string, string> }) {
           <thead><tr><th>CC</th><th>{t.center}</th><th>{t.status}</th><th>Operator</th></tr></thead>
           <tbody>{rows.map(c => (
             <tr key={c.id} title={c.notes}>
-              <td>{c.country}</td><td>{c.name}</td>
+              <td>{c.country}</td>
+              <td>
+                {c.name}
+                {/* facilities added by people on the ground are marked until
+                    staff or three independent visitors confirm them */}
+                {c.status === 'proposed' && <span className="chip warn" style={{ marginInlineStart: 6 }}>{t.centerProposed}</span>}
+              </td>
               <td><span className={`pill ${c.type === 'detention' ? 'detention' : c.type === 'reception' ? 'reception' : ''}`}>{c.type}</span></td>
               <td>{c.operator}</td>
             </tr>))}</tbody>
         </table>
       </div>
+      <p className="hint">{t.centerProposedHint}</p>
     </div>
   );
 }
@@ -1613,6 +1884,19 @@ function Integrity({ t }: { t: Record<string, string> }) {
       <p className="hint">{t.trustLegend}</p>
       {d.safeguards?.map((s: string) => <div key={s} className="hint mono">- {s}</div>)}
       <p className="hint">{d.privacy_note}</p>
+    </div>
+  );
+}
+
+// The About page explains the whole mechanism; from Help it is one tap away,
+// because that is where people land when something is unclear.
+function AboutLink({ t, onOpen }: { t: Record<string, string>; onOpen: () => void }) {
+  return (
+    <div className="card">
+      <div className="btnrow" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <span className="hint">{t.tagline}</span>
+        <button className="sm" onClick={onOpen}>{t.about}</button>
+      </div>
     </div>
   );
 }

@@ -78,6 +78,23 @@ db.exec(`CREATE TABLE IF NOT EXISTS invites (
 // sticker number within the batch (printed on the sticker) so staff can see
 // which physical stickers were used without the server knowing the keys
 try { db.exec('ALTER TABLE invites ADD COLUMN idx INTEGER'); } catch { /* exists */ }
+// --- Community-proposed centres ---
+// The seeded list can never be complete (new container villages appear, private
+// quarters, hotels). Anyone with a case can propose the place they are actually
+// in; the entry stays 'proposed' (visible, marked, not counted in public
+// figures) until either staff approve it or enough independent people confirm
+// it from the same physical spot.
+try { db.exec("ALTER TABLE centers ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed'"); } catch { /* exists */ }
+try { db.exec('ALTER TABLE centers ADD COLUMN created_at TEXT'); } catch { /* exists */ }
+// Confirmations are stored as sha256(center_id + '|' + anon_id): enough to stop
+// one person confirming twice, but the row cannot be read back to a case id.
+db.exec(`CREATE TABLE IF NOT EXISTS center_confirmations (
+  center_id INTEGER NOT NULL REFERENCES centers(id),
+  voter_hash TEXT NOT NULL,
+  ts TEXT NOT NULL,
+  PRIMARY KEY (center_id, voter_hash)
+)`);
+
 // --- Sybil resistance signals (see server/sybil.js) ---
 // origin: 'invite' (staff sticker, strongest) | 'self'
 // ip_hash: sha256(daily rotating pepper + ip). The pepper is deleted after 7

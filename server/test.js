@@ -401,6 +401,96 @@ test('family: a household counts as one creator in the burst scan', async () => 
   for (const id of fam) assert.notStrictEqual(byId.get(id)?.trust, 'flagged', `${id} must not be flagged`);
 });
 
+// --- Facilities from GPS + community proposals ------------------------------
+// Traiskirchen reception centre, seeded in db.js
+const TRAIS = { lat: 48.0117, lon: 16.2925 };
+
+test('centers: GPS position resolves to the facility you are standing in', async () => {
+  const near = await j(await fetch(`${B}/api/centers/near?lat=${TRAIS.lat}&lon=${TRAIS.lon}`));
+  assert.ok(near.match, 'a facility matches');
+  assert.match(near.match.name, /Traiskirchen/);
+  assert.ok(near.match.distance_m < 200, 'distance is reported and small');
+
+  // 200 km away nothing matches, but the nearest are still offered
+  const far = await j(await fetch(`${B}/api/centers/near?lat=50.5&lon=14.0`));
+  assert.strictEqual(far.match, null, 'no false positive far away');
+  assert.ok(far.nearest.length > 0, 'nearest list is still returned');
+  assert.ok(far.nearest[0].distance_m > far.match_radius_m);
+
+  // the list endpoint sorts by distance when given a position
+  const list = await j(await fetch(`${B}/api/centers?lat=${TRAIS.lat}&lon=${TRAIS.lon}`));
+  assert.match(list[0].name, /Traiskirchen/);
+  assert.strictEqual(list[0].near, true);
+  assert.ok(list.some(c => c.near === false), 'far facilities are not marked near');
+});
+
+test('centers: a missing facility can be proposed and confirmed by others there', async () => {
+  const a = await register();
+  const HA = { 'X-Case-Token': a.token };
+  const spot = { lat: 47.1234, lon: 15.4321 }; // nothing seeded here
+
+  // no token, no proposal
+  assert.strictEqual((await post('/api/centers/propose', { name: 'Container X', ...spot })).status, 401);
+  // no GPS, no proposal: the position is what makes the entry checkable
+  assert.strictEqual((await post('/api/centers/propose',
+    { anon_id: a.anon_id, name: 'Container X' }, HA)).status, 400);
+
+  const c = await j(await post('/api/centers/propose',
+    { anon_id: a.anon_id, name: 'Containerdorf Testfeld', type: 'federal_care', ...spot }, HA));
+  assert.strictEqual(c.status, 'proposed', 'starts unconfirmed');
+  assert.strictEqual(c.confirmations, 1, 'the proposer counts as the first confirmation');
+
+  // it is immediately usable for a check-in and shows up in GPS lookups there
+  assert.strictEqual((await post('/api/checkin',
+    { anon_id: a.anon_id, status: 'reception', center_id: c.id, ...spot }, HA)).status, 200);
+  const near = await j(await fetch(`${B}/api/centers/near?lat=${spot.lat}&lon=${spot.lon}`));
+  assert.strictEqual(near.match.id, c.id);
+
+  // the proposal is in the proposer's own chain and the chain stays verifiable;
+  // the public audit view shows the event kind but no note and no coordinates
+  const chain = await j(await fetch(`${B}/api/audit/${a.anon_id}`));
+  assert.ok(chain.chain_intact, 'chain still verifies after a proposal');
+  const pub = chain.events.find(e => e.kind === 'center_proposed');
+  assert.ok(pub, 'the proposal is visible as an event');
+  assert.strictEqual(pub.note, undefined, 'the public audit view carries no note');
+  const own = await j(await fetch(`${B}/api/case/${a.anon_id}`, { headers: HA }));
+  const ev = own.events.find(e => e.kind === 'center_proposed');
+  assert.ok(ev.note.includes('Containerdorf Testfeld'));
+  assert.strictEqual(ev.lat, null, 'the proposal event stores no coordinates');
+
+  // somebody who is not there cannot confirm it
+  const far = await register();
+  assert.strictEqual((await post(`/api/centers/${c.id}/confirm`,
+    { anon_id: far.anon_id, lat: 48.2, lon: 16.37 }, { 'X-Case-Token': far.token })).status, 400);
+
+  // two more people who ARE there promote it (RS_CENTER_CONFIRMS default 3)
+  const b2 = await register(), b3 = await register();
+  const r2 = await j(await post(`/api/centers/${c.id}/confirm`,
+    { anon_id: b2.anon_id, ...spot }, { 'X-Case-Token': b2.token }));
+  assert.strictEqual(r2.status, 'proposed', 'two is not enough');
+  // confirming twice from the same case does not count twice
+  await post(`/api/centers/${c.id}/confirm`, { anon_id: b2.anon_id, ...spot }, { 'X-Case-Token': b2.token });
+  assert.strictEqual((await j(await post(`/api/centers/${c.id}/confirm`,
+    { anon_id: b2.anon_id, ...spot }, { 'X-Case-Token': b2.token }))).confirmations, 2);
+
+  const r3 = await j(await post(`/api/centers/${c.id}/confirm`,
+    { anon_id: b3.anon_id, ...spot }, { 'X-Case-Token': b3.token }));
+  assert.strictEqual(r3.status, 'confirmed', 'three independent people at the spot promote it');
+});
+
+test('centers: staff can approve or reject a proposal outright', async () => {
+  const a = await register();
+  const spot = { lat: 46.5, lon: 13.5 };
+  const c = await j(await post('/api/centers/propose',
+    { anon_id: a.anon_id, name: 'Notquartier Seehof', type: 'private', ...spot },
+    { 'X-Case-Token': a.token }));
+  assert.strictEqual(c.status, 'proposed');
+  assert.strictEqual((await post(`/api/centers/${c.id}/review`, { approve: true })).status, 401);
+  const staffKey = (await import('node:fs')).readFileSync(path.join(dir, 'staff-bootstrap.key'), 'utf8').trim();
+  const ok = await j(await post(`/api/centers/${c.id}/review`, { approve: true }, { 'X-Staff-Key': staffKey }));
+  assert.strictEqual(ok.status, 'confirmed');
+});
+
 // must run last: exhausts the per-IP registration limit (RS_REG_LIMIT=100)
 test('register is rate-limited per IP', async () => {
   let got429 = false;

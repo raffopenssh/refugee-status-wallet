@@ -5,3 +5,4 @@ dist/
 *.db-wal
 server/keys.json
 server/staff-bootstrap.key
+staff-keys-handout.txt

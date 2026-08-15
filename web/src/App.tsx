@@ -6,7 +6,7 @@ import { LANGS, RTL, T, WHY, type Lang } from './i18n';
 import { decodeQrFile, scanCamera, parseRejoin } from './qr';
 import { enqueue, flushQueue, getQueue } from './offline';
 import { verifyProof, type ProofPayload } from './proof';
-import { solvePow } from './pow';
+import { solvePow, deviceHeaders } from './pow';
 import { saveBlob, shareBlob, saveUrl, canShareFiles, platform, qrCardPng } from './save';
 import './index.css';
 
@@ -793,7 +793,7 @@ function NewCase({ t, lang, onBack, onHave, onDone }: { t: Record<string, string
       // for someone trying to create hundreds of cases from the same place.
       const pow = await solvePow();
       const r = await fetch('/api/register', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...deviceHeaders() },
         body: JSON.stringify({ lang, pin: chosen, ...(pow || {}) }),
       });
       const d = await r.json();

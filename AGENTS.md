@@ -103,8 +103,10 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   1. *cost* — proof of work per registration (`GET /api/pow`, sha256 leading-zero
      bits, single-use challenge, 10 min TTL). Base `RS_POW_BITS` (14 ≈ 1 s on a
      cheap phone), +2 bits per case already created from the same network in 24 h,
-     capped at `RS_POW_MAX` (24). Invite-sticker claims skip PoW entirely, so a
-     whole centre behind one NAT still works. Client: `web/src/pow.ts`.
+     +2 bits per case from the same **device anchor** in 48 h (capped at
+     `RS_ANCHOR_CAP`, default 3 steps), overall cap `RS_POW_MAX` (24).
+     Invite-sticker claims skip PoW entirely, so a whole centre behind one NAT
+     still works. Client: `web/src/pow.ts`.
   2. *worth* — trust tiers `verified` (staff sticker) > `active` (activity on ≥3
      days spanning ≥7 days, or artefact + ≥2 days) > `new` > `flagged`. Only
      verified+active count in `/api/stats`; `data_quality` and `/api/integrity`
@@ -117,6 +119,23 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
      real person.
   Privacy: no raw IP is stored, only `sha256(daily pepper + ip)`; pepper and hash
   are deleted after 7 days (`ip_peppers`, `forgetOldSignals()`).
+- **No device fingerprinting.** The *device anchor* is deliberately not one: the
+  browser generates a random string into `localStorage` (`deviceAnchor()` in
+  `pow.ts`, silent — the user is never asked and never sees it) and sends it in
+  the `X-Device` header on `/api/pow` and `/api/register`. The server keeps only
+  `sha256(daily pepper + anchor)` in `device_anchors`, **never beside a case**
+  and only for 2 days, so it cannot link two cases to each other and cannot feed
+  the correlation scan. It reads no device properties (no canvas/font/hardware/UA
+  entropy) — that is out of scope permanently, both because it is the exact
+  technique used against people trying not to be tracked and because it would
+  outlive our own deletion routines. All it does is price registrations: it
+  closes the mobile-data hole a per-IP counter leaves open. Dependent creation
+  (`/api/family/dependent`) deliberately does **not** count against the anchor —
+  one phone, four children is normal. Difficulty plateaus low on purpose: a
+  volunteer registering a queue on one phone must stay workable; the answer for
+  that case is staff invite stickers (no PoW at all), and bulk fakes are
+  ultimately defeated by being worthless (tier `new` is not counted), not by
+  bricking a device.
 - **Family linking** (`server/family.js`, `Family` in `App.tsx`): households group
   the cases of people who travel together. Deliberately flat and defensive — no
   owner, no admin, nothing an abusive relative or smuggler can hold over anyone:

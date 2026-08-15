@@ -78,10 +78,32 @@ function Datenschutz() {
       <p><b>3.4 Server-Logfiles.</b> IP-Adresse, Datum/Uhrzeit, angeforderte Seite, Browsertyp,
         Betriebssystem, Referrer — zur Betriebssicherung und Fehleranalyse. Rechtsgrundlage:
         Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse).</p>
+      <p><b>3.5 Missbrauchsabwehr (Anti-Sybil).</b> Damit nicht eine einzelne Person hunderte
+        Scheinfälle anlegen und die öffentlichen Zahlen verfälschen kann, verlangt jede
+        Registrierung einen Rechennachweis (Proof of Work) des Browsers. Dessen Schwierigkeit
+        richtet sich nach zwei Signalen: (a) der Anzahl bereits erfolgter Registrierungen aus
+        demselben Netz, gespeichert ausschließlich als <i>sha256(täglich wechselndes
+        Geheimnis + IP)</i> — die rohe IP-Adresse wird nicht gespeichert, Geheimnis und Hash
+        werden nach 7 Tagen gelöscht, wodurch alte Werte dauerhaft nicht mehr umkehrbar sind;
+        (b) einem <b>Geräte-Anker</b>: einer Zufallszahl, die Ihr Browser beim ersten Aufruf
+        selbst erzeugt und lokal speichert. Serverseitig wird davon nur ein ebenso
+        gepfefferter Hash gespeichert, getrennt von allen Falldaten und nach 2 Tagen gelöscht.
+        <b>Es findet kein Geräte-Fingerprinting statt</b>: es werden keine Geräteeigenschaften
+        ausgelesen (kein Canvas-, Schriften-, Hardware- oder Browser-Fingerprint), der Anker
+        enthält keinerlei Information über Ihr Gerät, er wird mit dem Löschen der
+        Website-Daten wertlos, und er wird niemals neben einem Fall gespeichert — zwei Fälle
+        desselben Browsers sind für uns nachträglich nicht als zusammengehörig erkennbar. Der
+        Anker dient ausschließlich der Preisbildung des Rechennachweises, nicht der
+        Wiedererkennung von Personen. Ergänzend werden auffällige Muster (viele neue Fälle aus
+        einem Netz am selben Tag ohne eigenständige Aktivität) automatisiert markiert; markierte
+        Fälle werden aus den veröffentlichten Zahlen ausgenommen, aber niemals gelöscht, und die
+        Markierung wird aufgehoben, sobald sich der Fall wie ein realer Verlauf verhält.
+        Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an der Integrität
+        der veröffentlichten Statistik und am Schutz vor automatisierter Massenanlage).</p>
       <h3>4. Cookies</h3>
       <p>Diese Website verwendet keine Cookies und keine Tracking-Dienste von Drittanbietern.
-        Anmeldedaten (anonyme ID, Token) werden ausschließlich lokal auf Ihrem Gerät
-        (localStorage) gespeichert.</p>
+        Anmeldedaten (anonyme ID, Token) sowie der unter 3.5 beschriebene Geräte-Anker werden
+        ausschließlich lokal auf Ihrem Gerät (localStorage) gespeichert.</p>
       <h3>5. Speicherdauer und Löschung</h3>
       <p>Falldaten werden gespeichert, bis die betroffene Person die Löschung veranlasst. Die
         Anwendung bietet eine sofortige Selbstlöschung: private Daten (GPS, Notizen, Dokumente)

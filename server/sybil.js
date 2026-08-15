@@ -32,13 +32,7 @@ const DAY = 864e5;
 // --- peppered, expiring IP hashes ---
 export function ipHash(ip) {
   const day = new Date().toISOString().slice(0, 10);
-  let row = db.prepare('SELECT pepper FROM ip_peppers WHERE day=?').get(day);
-  if (!row) {
-    db.prepare('INSERT OR IGNORE INTO ip_peppers (day, pepper) VALUES (?,?)')
-      .run(day, crypto.randomBytes(32).toString('hex'));
-    row = db.prepare('SELECT pepper FROM ip_peppers WHERE day=?').get(day);
-  }
-  return sha256(row.pepper + '|' + String(ip || ''));
+  return sha256(pepperFor(day) + '|' + String(ip || ''));
 }
 
 // Called hourly: forget peppers and hashes older than a week.
@@ -46,6 +40,74 @@ export function forgetOldSignals() {
   const cutoff = new Date(Date.now() - 7 * DAY).toISOString();
   db.prepare('DELETE FROM ip_peppers WHERE day < ?').run(cutoff.slice(0, 10));
   db.prepare('UPDATE cases SET ip_hash=NULL WHERE ip_hash IS NOT NULL AND created_at < ?').run(cutoff);
+  db.prepare('DELETE FROM device_anchors WHERE ts < ?')
+    .run(new Date(Date.now() - ANCHOR_DAYS * DAY).toISOString());
+}
+
+// --- device anchor ----------------------------------------------------------
+//
+// The question "should we fingerprint devices?" has a cheap answer and an
+// expensive one. The expensive one — canvas/font/UA entropy — is exactly the
+// technique used to track people who are trying not to be tracked. It would
+// survive our own deletion routines, it would make this app indistinguishable
+// from adtech to an auditor, and it would take a lot while asking nothing. We
+// do not do it.
+//
+// The cheap one: the browser tells us a random number it invented about itself
+// (localStorage, generated silently — the user is never asked anything). It
+// carries no information about the device, it dies when the app data is
+// cleared, and it is worthless to anyone who steals the database. What it buys
+// is that the *same* browser producing case after case pays escalating proof of
+// work even from a fresh network — the hole a per-IP counter leaves open for
+// anyone with mobile data and an aeroplane-mode toggle.
+//
+// Stored peppered and dated, never in the same row as a case, so it can never
+// be used to link two cases to each other. Forgotten after 2 days.
+//
+// Note what is deliberately NOT built on top of this: the anchor does not feed
+// the correlation scan. Flagging "these cases came from one browser" would
+// require storing the anchor beside the case, i.e. exactly the linkage this
+// design refuses. The anchor prices registrations; it never describes people.
+const ANCHOR_DAYS = 2;
+const ANCHOR_CAP = Number(process.env.RS_ANCHOR_CAP ?? 3); // max extra steps of difficulty
+
+function pepperFor(day) {
+  let row = db.prepare('SELECT pepper FROM ip_peppers WHERE day=?').get(day);
+  if (!row) {
+    db.prepare('INSERT OR IGNORE INTO ip_peppers (day, pepper) VALUES (?,?)')
+      .run(day, crypto.randomBytes(32).toString('hex'));
+    row = db.prepare('SELECT pepper FROM ip_peppers WHERE day=?').get(day);
+  }
+  return row.pepper;
+}
+
+const validAnchor = a => typeof a === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(a);
+
+// One anchor hashed under every pepper still inside the window: peppers rotate
+// daily, so counting across days means asking each day's hash separately.
+function anchorHashes(anchor) {
+  if (!validAnchor(anchor)) return [];
+  const out = [];
+  for (let i = 0; i < ANCHOR_DAYS; i++) {
+    const day = new Date(Date.now() - i * DAY).toISOString().slice(0, 10);
+    out.push(sha256(pepperFor(day) + '|a|' + anchor));
+  }
+  return out;
+}
+
+export function anchorCount(anchor) {
+  const hs = anchorHashes(anchor);
+  if (!hs.length) return 0;
+  const since = new Date(Date.now() - ANCHOR_DAYS * DAY).toISOString();
+  const q = db.prepare('SELECT COUNT(*) c FROM device_anchors WHERE anchor_hash=? AND ts > ?');
+  return hs.reduce((n, h) => n + q.get(h, since).c, 0);
+}
+
+export function noteAnchor(anchor) {
+  const hs = anchorHashes(anchor);
+  if (!hs.length) return;
+  db.prepare('INSERT INTO device_anchors (anchor_hash, ts) VALUES (?,?)')
+    .run(hs[0], new Date().toISOString());
 }
 
 // --- proof of work ----------------------------------------------------------
@@ -57,17 +119,25 @@ const challenges = new Map(); // challenge -> { bits, exp }
 // Difficulty grows with how many cases already came from this network today, so
 // the first arrival is instant and a bulk creator hits a wall. A whole reception
 // centre behind one NAT is still fine: staff invite stickers skip PoW entirely.
-export function powBits(ip) {
+export function powBits(ip, anchor) {
   if (POW_BASE <= 0) return 0;
   const since = new Date(Date.now() - DAY).toISOString();
   const n = db.prepare('SELECT COUNT(*) c FROM cases WHERE ip_hash=? AND created_at > ?')
     .get(ipHash(ip), since).c;
-  return Math.min(POW_BASE + 2 * n, POW_MAX);
+  // The device counter bites sooner than the network counter (a shared NAT is
+  // normal — an entire centre sits behind one), but it plateaus fast and low.
+  // A volunteer's phone used to register a queue of arrivals is a real, common
+  // workflow, and it must stay usable; the honest answer for that situation is
+  // a sheet of staff invite stickers, which skip proof of work altogether.
+  // Bulk fakes are ultimately stopped by being worthless (tier 'new' does not
+  // count), not by making a phone unusable.
+  const d = Math.min(anchorCount(anchor), ANCHOR_CAP);
+  return Math.min(POW_BASE + 2 * n + 2 * d, POW_MAX);
 }
 
-export function issueChallenge(ip) {
+export function issueChallenge(ip, anchor) {
   const challenge = crypto.randomBytes(16).toString('hex');
-  const bits = powBits(ip);
+  const bits = powBits(ip, anchor);
   challenges.set(challenge, { bits, exp: Date.now() + 10 * 60_000 });
   if (challenges.size > 20000) for (const [k, v] of challenges) if (v.exp < Date.now()) challenges.delete(k);
   return { challenge, bits };

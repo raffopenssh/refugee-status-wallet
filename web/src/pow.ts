@@ -6,6 +6,31 @@
 // while a genuine arrival barely notices.
 export type Pow = { challenge: string; nonce: string };
 
+// The device anchor. A random number the browser makes up about itself the
+// first time it is asked, kept in localStorage. It is not a fingerprint: it
+// measures nothing about the device, it cannot be recomputed after the user
+// clears the app, and the server keeps only a peppered hash for two days,
+// never next to a case. Its only job is to make the fifth case from one
+// browser cost more than the first, which a per-network counter cannot do for
+// someone on mobile data. Nothing is ever asked of the user for this.
+function deviceAnchor(): string | null {
+  try {
+    let a = localStorage.getItem('device_anchor');
+    if (!a) {
+      a = Array.from(crypto.getRandomValues(new Uint8Array(12)))
+        .map(b => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem('device_anchor', a);
+    }
+    return a;
+  } catch { return null; } // private mode / storage blocked: just pay base price
+}
+
+// Header, not query string, so it never reaches a URL or an access log.
+export function deviceHeaders(): Record<string, string> {
+  const a = deviceAnchor();
+  return a ? { 'X-Device': a } : {};
+}
+
 const enc = new TextEncoder();
 
 function leadingZeroBits(buf: Uint8Array): number {
@@ -22,7 +47,7 @@ function leadingZeroBits(buf: Uint8Array): number {
 export async function solvePow(onProgress?: (hashes: number) => void): Promise<Pow | null> {
   let challenge = '', bits = 0;
   try {
-    const r = await fetch('/api/pow');
+    const r = await fetch('/api/pow', { headers: deviceHeaders() });
     if (!r.ok) return null;
     ({ challenge, bits } = await r.json());
   } catch { return null; }

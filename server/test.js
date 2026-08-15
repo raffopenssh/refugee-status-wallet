@@ -17,7 +17,7 @@ let proc;
 before(async () => {
   proc = spawn(process.execPath, ['index.js'], {
     cwd: new URL('.', import.meta.url).pathname,
-    env: { ...process.env, RS_DB: path.join(dir, 'test.db'), RS_KEYS: path.join(dir, 'keys.json'), PORT: String(PORT), RS_REG_LIMIT: '100', RS_POW_BITS: '4', RS_POW_MAX: '10' },
+    env: { ...process.env, RS_DB: path.join(dir, 'test.db'), RS_KEYS: path.join(dir, 'keys.json'), PORT: String(PORT), RS_REG_LIMIT: '100', RS_POW_BITS: '4', RS_POW_MAX: '16' },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise((ok, no) => {
@@ -50,12 +50,29 @@ function solvePow(challenge, bits) {
     if (z >= bits) return String(nonce);
   }
 }
-async function register(body = {}) {
-  const { challenge, bits } = await j(await fetch(B + '/api/pow'));
-  return j(await post('/api/register', { ...body, challenge, nonce: solvePow(challenge, bits) }));
+async function register(body = {}, device) {
+  const H = device ? { 'X-Device': device } : {};
+  const { challenge, bits } = await j(await fetch(B + '/api/pow', { headers: H }));
+  return j(await post('/api/register', { ...body, challenge, nonce: solvePow(challenge, bits) }, H));
 }
 
-// runs first: difficulty depends on how many cases this network made today
+// The device anchor only prices registrations; it must never become a way to
+// tell that two cases share a browser.
+test('device anchor raises pow for the same browser and is not linkable to cases', async () => {
+  const dev = 'testdevice0001';
+  const before = await j(await fetch(B + '/api/pow', { headers: { 'X-Device': dev } }));
+  const a = await register({}, dev);
+  const after = await j(await fetch(B + '/api/pow', { headers: { 'X-Device': dev } }));
+  assert.ok(after.bits > before.bits, `same browser must cost more (${before.bits} -> ${after.bits})`);
+  // a different browser on the same network is not charged the device surcharge
+  const other = await j(await fetch(B + '/api/pow', { headers: { 'X-Device': 'testdevice0002' } }));
+  assert.ok(other.bits < after.bits, 'a fresh browser must not inherit the surcharge');
+  // and nothing about the anchor is readable back out of the case
+  const audit = await j(await fetch(B + '/api/audit/' + a.anon_id));
+  assert.ok(!JSON.stringify(audit).includes(dev), 'anchor must not appear anywhere in the case');
+});
+
+// difficulty also depends on how many cases this network made today
 test('pow difficulty escalates for repeated registrations from one network', async () => {
   const first = await j(await fetch(B + '/api/pow'));
   for (let i = 0; i < 3; i++) await register();

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import db, { sha256, appendEvent } from './db.js';
 import { encryptDoc, decryptDoc, signProof, SIGN_PUB_RAW } from './keys.js';
 import * as family from './family.js';
-import { ipHash, forgetOldSignals, issueChallenge, checkPow, trustMap, trustOf, scanSybil, COUNTED } from './sybil.js';
+import { ipHash, forgetOldSignals, issueChallenge, checkPow, noteAnchor, trustMap, trustOf, scanSybil, COUNTED } from './sybil.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -133,7 +133,11 @@ function rateLimited(ip, max = REG_LIMIT, windowMs = 3600_000, store = regHits) 
 // A client asks for a challenge, burns CPU, and posts the nonce with the
 // registration. Cost is trivial for one person and prohibitive for someone
 // mass-producing cases out of boredom; difficulty rises per network per day.
-app.get('/api/pow', (req, res) => res.json(issueChallenge(req.ip)));
+// The device anchor is a random string the browser stores about itself. It is
+// read from a header so it never lands in a URL or an access log, and it is
+// optional: a client that sends nothing simply gets the network-only price.
+const anchorOf = req => req.headers['x-device'] || req.body?.device || null;
+app.get('/api/pow', (req, res) => res.json(issueChallenge(req.ip, anchorOf(req))));
 
 app.post('/api/register', (req, res) => {
   if (rateLimited(req.ip)) return res.status(429).json({ error: 'too many registrations, try again later' });
@@ -149,6 +153,9 @@ app.post('/api/register', (req, res) => {
   db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, lang, pin_hash, rejoin_hash, origin, ip_hash, pow_bits)
     VALUES (?,?,?,?,?,?,'self',?,?)`)
     .run(anon_id, sha256(token), created_at, req.body?.lang || 'en', hashPin(pin), sha256(rejoin_key), ipHash(req.ip), pow.bits);
+  // Counted against the device, not stored beside the case: the next case from
+  // this browser costs more, and nothing links the two.
+  noteAnchor(anchorOf(req));
   appendEvent({ anon_id, kind: 'registered', status: 'unknown', note: null });
   res.json({ anon_id, token, pin, rejoin_key, created_at, trust: 'new' });
 });
@@ -917,6 +924,9 @@ app.post('/api/family/dependent', (req, res) => {
     VALUES (?,?,?,?,?,?,'self',?,?)`)
     .run(child, sha256(token), new Date().toISOString(), req.body?.lang || 'en', hashPin(pin), sha256(rejoin_key), ipHash(req.ip), pow.bits);
   appendEvent({ anon_id: child, kind: 'registered', status: 'unknown', note: 'opened by a guardian' });
+  // Deliberately no noteAnchor(): a parent registering four children from one
+  // phone is the normal case, not a bulk run. The 4-dependent cap and the
+  // inherited (capped) trust tier are what bound this path.
   const r = family.attachDependent(anon_id, child);
   if (r.error) return res.status(400).json(r);
   res.json({ anon_id: child, token, pin, rejoin_key, role: 'dependent' });

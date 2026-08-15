@@ -112,6 +112,16 @@ db.exec(`CREATE TABLE IF NOT EXISTS ip_peppers (
   day TEXT PRIMARY KEY,
   pepper TEXT NOT NULL
 )`);
+// Device anchors: how many registrations one browser profile has already paid
+// for. Not a fingerprint — the value is a random number the browser made up
+// about itself, peppered like an IP and dropped after two days. It is never
+// written next to a case, so it cannot re-identify anyone; it only makes the
+// second, third, tenth registration from the same device progressively costly.
+db.exec(`CREATE TABLE IF NOT EXISTS device_anchors (
+  anchor_hash TEXT NOT NULL,
+  ts TEXT NOT NULL
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_anchor ON device_anchors(anchor_hash, ts)');
 // Staff keys: bearer credentials for govt/NGO staff endpoints (invite batches).
 // Only hashes are stored; a bootstrap key is generated on first start (see index.js).
 db.exec(`CREATE TABLE IF NOT EXISTS staff_keys (

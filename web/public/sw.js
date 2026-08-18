@@ -3,7 +3,10 @@
 // - GET /api/*: network-first with cache fallback (last known data offline)
 // - POST/uploads are NOT handled here; the app queues them in localStorage
 //   and replays when back online (see offline.ts).
-const VERSION = 'rs-v1';
+// Bumped when caching behaviour changes: activate() deletes every cache whose
+// name does not start with VERSION, so old entries -- including any URL cached
+// with a credential in its query string before that was forbidden -- are dropped.
+const VERSION = 'rs-v2';
 const API_CACHE = `${VERSION}-api`;
 const SHELL_CACHE = `${VERSION}-shell`;
 
@@ -21,6 +24,15 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+
+  // Never write a URL carrying a credential into Cache Storage. Credentials ride
+  // in the fragment now (see src/link.ts), which is not part of a cache key and
+  // is not even sent with the request -- but links and printed stickers made
+  // before that change put them in the query string, and caching one would leave
+  // a working key sitting on disk long after the visit.
+  const SECRETS = ['rejoin', 'invite', 'share', 'token', 'id'];
+  const hasSecret = SECRETS.some(k => url.searchParams.has(k));
+  if (hasSecret) { e.respondWith(fetch(e.request)); return; }
 
   if (url.pathname.startsWith('/api/')) {
     // network-first: fresh when online, last-known when offline.

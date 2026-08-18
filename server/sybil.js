@@ -35,15 +35,16 @@ export function ipHash(ip) {
   return sha256(pepperFor(day) + '|' + String(ip || ''));
 }
 
-// Peppered location cell for the clone scan. Rounding to 3 decimals (~110 m)
-// happens BEFORE hashing, and the daily pepper means the value only supports
-// "same cell, same day as this other check-in" — never "where is this person".
-// It expires with the pepper, so the scan is short-sighted by construction.
-export function cellHash(lat, lon, ts = new Date().toISOString()) {
-  if (lat == null || lon == null || isNaN(lat) || isNaN(lon)) return null;
-  const day = ts.slice(0, 10);
-  return sha256(pepperFor(day) + '|c|' + Number(lat).toFixed(3) + ',' + Number(lon).toFixed(3));
-}
+// Retired. The clone scan used a peppered ~110 m location cell, which meant a
+// check-in had to send coordinates for the scan to exist at all. It no longer
+// does (see /api/checkin), so the scan keys on the facility instead: it is
+// already public in the case table, so using it reveals nothing new about
+// anybody, and "many young cases checking into the same facility in the same ten
+// minutes from the same network" is the pattern we were looking for anyway.
+//
+// Kept as a no-op so old callers and queued offline check-ins cannot crash, and
+// so the column keeps expiring for existing rows (see forgetOldSignals).
+export function cellHash() { return null; }
 
 // Called hourly: forget peppers and hashes older than a week.
 export function forgetOldSignals() {
@@ -52,7 +53,8 @@ export function forgetOldSignals() {
   db.prepare('UPDATE cases SET ip_hash=NULL WHERE ip_hash IS NOT NULL AND created_at < ?').run(cutoff);
   db.prepare('DELETE FROM device_anchors WHERE ts < ?')
     .run(new Date(Date.now() - ANCHOR_DAYS * DAY).toISOString());
-  // The location cells are a signal, not a record: they die with their pepper.
+  // Nothing writes cell_hash any more, but rows from before that still hold one:
+  // it was a signal, not a record, so it keeps dying with its pepper.
   db.prepare('UPDATE events SET cell_hash=NULL WHERE cell_hash IS NOT NULL AND ts < ?').run(cutoff);
 }
 
@@ -288,20 +290,24 @@ export function scanSybil({ apply = true } = {}) {
     }
   }
 
-  // (b) GPS/time clones: check-ins by different cases in the same ~100m cell
+  // (b) place/time clones: check-ins by different cases at the same facility
   //     within the same 10-minute window from the same network. Real people in
-  //     one centre do this occasionally; doing it for many young cases at once
-  //     is the signature of one device driving them all.
-  //     The scan reads cell_hash, never coordinates: it can tell two check-ins
-  //     apart or together, and that is all it is allowed to do.
+  //     one centre do this occasionally; many young cases doing it at once is the
+  //     signature of one device driving them all.
+  //
+  //     Keyed on the facility, not on coordinates. Check-ins no longer send a
+  //     position at all, and the facility is already visible in the public case
+  //     table -- so this scan is built entirely from data that is public anyway,
+  //     and asks only "were these the same place at the same time", which is all
+  //     it was ever allowed to know.
   const evs = db.prepare(`
-    SELECT e.anon_id, e.ts, e.cell_hash FROM events e JOIN cases c ON c.anon_id=e.anon_id
-    WHERE e.kind='checkin' AND e.cell_hash IS NOT NULL AND e.ts > ? AND c.origin != 'invite'`).all(since);
+    SELECT e.anon_id, e.ts, e.center_id FROM events e JOIN cases c ON c.anon_id=e.anon_id
+    WHERE e.kind='checkin' AND e.center_id IS NOT NULL AND e.ts > ? AND c.origin != 'invite'`).all(since);
   const ipOf = new Map(cases.map(c => [c.anon_id, c.ip_hash]));
   const actOf = new Map(cases.map(c => [c.anon_id, c.act_days]));
   const cells = new Map();
   for (const e of evs) {
-    const k = `${e.cell_hash}|${Math.floor(Date.parse(e.ts) / 600_000)}|${ipOf.get(e.anon_id) || '?'}`;
+    const k = `${e.center_id}|${Math.floor(Date.parse(e.ts) / 600_000)}|${ipOf.get(e.anon_id) || '?'}`;
     if (!cells.has(k)) cells.set(k, new Set());
     cells.get(k).add(e.anon_id);
   }
@@ -312,7 +318,7 @@ export function scanSybil({ apply = true } = {}) {
     const creators = new Set([...ids].map(id => hh.get(id)?.household_id || id));
     if (creators.size < CLONE_MIN) continue;
     for (const id of ids) {
-      if ((actOf.get(id) ?? 9) < 2) flags.set(id, 'clone: same place, same minute, same network as other new cases');
+      if ((actOf.get(id) ?? 9) < 2) flags.set(id, 'clone: same facility, same minutes, same network as other new cases');
     }
   }
 

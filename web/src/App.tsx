@@ -9,7 +9,8 @@ import { verifyProof, type ProofPayload } from './proof';
 import { solvePow, deviceHeaders } from './pow';
 import { saveBlob, shareFile, shareText, saveUrl, canShareFiles, canShareText, platform, qrCardPng } from './save';
 import { matchCenters, coarse } from './geo';
-import { useRoute, navigate, clearQuery } from './route';
+import { useRoute, navigate } from './route';
+import { creds, credsCameFromQuery, scrubUrl, credLink, shareLink, caseLink } from './link';
 import { useHead } from './head';
 import { AnchorH, useAnchorScroll } from './anchor';
 import './index.css';
@@ -248,6 +249,9 @@ function Timeline({ events, t, newSeq, onDoc, rail }: {
                 </div>
               )}
               {e.note && <div className="tl-sub">{eventNote(e)}</div>}
+              {/* Only entries from before we stopped storing positions have these.
+                  New check-ins carry the facility instead; this line stays so an
+                  old record still shows the person everything it holds. */}
               {e.lat != null && <div className="tl-sub mono">{e.lat.toFixed(4)}, {e.lon.toFixed(4)}</div>}
               {/* An erased event says so. The alternative — a check-in that
                   silently shows no place and no note — reads as broken data;
@@ -298,7 +302,9 @@ function Receipt({ t, entry, queued, onClose }: {
         <div className="rc-facts">
           <span className="chip">{t['st_' + entry.status] || entry.status}</span>
           {entry.center && <span className="chip">{entry.center}</span>}
-          <span className="chip">{entry.gps ? t.rcWithGps : t.rcNoGps}</span>
+          {/* No "with your location" chip any more: it would describe something
+              that did not happen. The facility chip above IS the location half of
+              this receipt, and it is what was actually recorded. */}
         </div>
         <div className="rc-sub">{fmtT(entry.ts)}</div>
         {(queued ? t.rcQueuedHint : t.rcNext) &&
@@ -429,16 +435,18 @@ export default function App() {
   // persist only explicit choices, so auto-detection stays live for everyone else
   const setLang = (l: Lang) => { localStorage.setItem('lang', l); setLangState(l); };
   const t = T[lang];
-  const params = useMemo(() => new URLSearchParams(location.search), []);
-  const shareView = !!(params.get('id') && params.get('share'));
+  // Credentials come from the fragment (see link.ts), which is never sent to a
+  // server, with the legacy query string still honoured for links and printed
+  // stickers already in circulation.
+  const shareView = !!(creds.id && creds.share);
   // Someone helping a person — counselling service, NGO, lawyer — normally
   // arrives through a shared link. But a code read out over the phone or typed
   // from a piece of paper is at least as common, so there is a way in that
   // needs no link at all.
   const [helper, setHelper] = useState<null | { id: string; share: string }>(
-    shareView ? { id: params.get('id')!, share: params.get('share')! } : null);
-  const rejoinKey = params.get('rejoin') || undefined;
-  const inviteKey = params.get('invite') || undefined;
+    shareView ? { id: creds.id!, share: creds.share! } : null);
+  const rejoinKey = creds.rejoin;
+  const inviteKey = creds.invite;
   // Every screen has an address (see route.ts): the tab is the first hash
   // segment, so a bookmark, a reload and the phone's back button all land
   // where the person was instead of dumping them back on the public table.
@@ -451,7 +459,7 @@ export default function App() {
   // load the query decides the tab; from then on the hash owns it.
   useEffect(() => {
     if (route.length) return;
-    navigate(shareView || rejoinKey || inviteKey || params.get('id') ? '/mycase' : '/public', true);
+    navigate(shareView || rejoinKey || inviteKey || creds.id ? '/mycase' : '/public', true);
     /* eslint-disable-next-line */
   }, []);
   // follow live browser language changes while the user hasn't chosen explicitly
@@ -511,11 +519,11 @@ export default function App() {
       </>}
       {tab === 'mycase' && (helper
         ? <Caseworker t={t} anonId={helper.id} share={helper.share}
-            onLeave={() => { setHelper(null); clearQuery(); navigate('/mycase/helper', true); }} />
+            onLeave={() => { setHelper(null); scrubUrl(); navigate('/mycase/helper', true); }} />
         : helperForm
           ? <HelperEntry t={t} onOpen={(id, share) => { setHelperForm(false); setHelper({ id, share }); }}
               onCancel={() => setHelperForm(false)} />
-          : <MyCase t={t} lang={lang} route={route} presetId={params.get('id') || undefined} rejoinKey={rejoinKey} inviteKey={inviteKey}
+          : <MyCase t={t} lang={lang} route={route} presetId={creds.id} rejoinKey={rejoinKey} inviteKey={inviteKey}
               onHelper={() => setHelperForm(true)} />)}
       {tab === 'centers' && <Overview t={t} anchor={route[1]} />}
       {tab === 'help' && <><AboutLink t={t} onOpen={() => setTab('about')} /><Help /><Integrity t={t} /><ProofChecker t={t} /><ReviewTool t={t} /><BatchTool t={t} /></>}
@@ -972,7 +980,7 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
                   <div className="caseitem-detail" onClick={e => e.stopPropagation()}>
                     <Timeline events={detail[r.anon_id] || []} t={t} />
                     <div className="detail-qr" style={{ margin: '10px auto 0' }}>
-                      <QRCodeSVG value={`${location.origin}/?id=${r.anon_id}`} size={92} />
+                      <QRCodeSVG value={caseLink(r.anon_id)} size={92} />
                       <div className="hint">{t.qrHint}</div>
                     </div>
                   </div>
@@ -1012,7 +1020,7 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
                       <div className="detail-flex">
                         <Timeline events={detail[r.anon_id] || []} t={t} />
                         <div className="detail-qr">
-                          <QRCodeSVG value={`${location.origin}/?id=${r.anon_id}`} size={92} />
+                          <QRCodeSVG value={caseLink(r.anon_id)} size={92} />
                           <div className="hint">{t.qrHint}</div>
                         </div>
                       </div>
@@ -1110,7 +1118,7 @@ function KeepCard({ t, anonId, pin, rejoinKey, onDone, doneLabel, compact }: {
   const [busy, setBusy] = useState(false);
   const [nudge, setNudge] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
-  const link = `${location.origin}/?rejoin=${rejoinKey}`;
+  const link = credLink('rejoin', rejoinKey);
   const plat = platform();
   const copy = async () => {
     try { await navigator.clipboard.writeText(link); setCopied(true); setSaved(true); setTimeout(() => setCopied(false), 2000); } catch { /* ignore */ }
@@ -1404,7 +1412,7 @@ function Rejoin({ t, presetKey, onBack, onNew, onDone }: { t: Record<string, str
           )}
           <label>{t.rejoinPaste}</label>
           <div className="linkrow">
-            <input className="mono" value={paste} onChange={e => setPaste(e.target.value)} placeholder="https://…?rejoin=…" />
+            <input className="mono" value={paste} onChange={e => setPaste(e.target.value)} placeholder="https://…#?rejoin=…" />
             <button disabled={!paste} onClick={() => { if (!acceptText(paste)) setErr(t.rejoinNoQr); }}>OK</button>
           </div>
         </>
@@ -1527,6 +1535,12 @@ function MyKey({ t, anonId, token, onSwitch }: { t: Record<string, string>; anon
     <div className="keypanel">
       <h3>{t.accessTitle}</h3>
       <p className="hint">{t.accessHint}</p>
+      {/* This visit arrived with the key in the query string, which means it was
+          sent to the server and may sit in a log or a proxy cache we do not
+          control. Newer links keep it in the fragment, which is never sent. We
+          cannot un-send it, so we say so and point at the fix that already
+          exists one button down: a fresh link retires the old key. */}
+      {credsCameFromQuery && <p className="warn">{t.oldLinkWarn}</p>}
       {rejoinKey
         ? <KeepCard t={t} anonId={anonId} rejoinKey={rejoinKey} compact />
         : <p className="hint">{t.rejoinHint}</p>}
@@ -1655,10 +1669,9 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
     } catch { return null; }
   };
 
-  const gps = async (): Promise<{ lat: number | null; lon: number | null }> => {
-    if (!useGps) return { lat: null, lon: null };
-    return pos || (await locate()) || { lat: null, lon: null };
-  };
+  // Note that there is no longer a function that hands a position to a request.
+  // The location is used on this device to name the facility and is then dropped;
+  // see the comment on `checkin` below.
 
   // A check-in has to *land* somewhere visible. Sending it produces a receipt
   // (what was recorded, when) and pushes the entry into the history below,
@@ -1680,10 +1693,25 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
     if (sending) return;
     setSending(true);
     setMsg(''); setReceipt(null); setNewSeq(undefined);
-    const { lat, lon } = await gps();
-    const body = { anon_id: anonId, status, center_id: centerId ? Number(centerId) : null, lat, lon, note: note || null };
+    // Coordinates are not sent. A check-in records the facility, the status and
+    // the time -- and the facility is worked out on this device (geo.ts) from a
+    // position that never leaves it.
+    //
+    // Dropping the coordinates costs the record nothing it actually had. A
+    // self-reported lat/lon is not independent corroboration: it is this phone
+    // saying where this phone was, which is exactly what picking the facility
+    // already says. What it did do was turn every check-in into a permanent
+    // location history of a person who is often obliged to be somewhere -- the
+    // single most dangerous thing in the database, and the thing an authority,
+    // a landlord or an abusive relative would most want out of it.
+    //
+    // So the "attach my location" switch now means: use it here, on this phone,
+    // to fill in the facility. If the person is somewhere we do not know, they
+    // can propose the facility (a deliberate, public act) or write a note.
+    const ensureFix = useGps && !centerId ? await locate() : pos;
+    const body = { anon_id: anonId, status, center_id: centerId ? Number(centerId) : null, note: note || null };
     const centerName = centers.find(c => String(c.id) === centerId)?.name || null;
-    const shown = { status, center: centerName, gps: lat != null };
+    const shown = { status, center: centerName, gps: !!(useGps && (ensureFix || centerId)) };
     try {
       const r = await fetch('/api/checkin', { method: 'POST', headers: hdrs, body: JSON.stringify(body) });
       if (r.status === 503 && (await r.clone().json().catch(() => ({}))).error === 'offline') throw new Error('offline');
@@ -1719,7 +1747,7 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
   const printSheet = () => {
     const qr = document.getElementById('case-qr')?.outerHTML || '';
     const rejoinKey_ = localStorage.getItem('rejoin_key');
-    const link = rejoinKey_ ? `${location.origin}/?rejoin=${rejoinKey_}` : `${location.origin}/?id=${anonId}`;
+    const link = rejoinKey_ ? credLink('rejoin', rejoinKey_) : caseLink(anonId);
     const open_ = appts.filter(a => !a.done);
     const w = window.open('', '_blank');
     if (!w) return;
@@ -1826,7 +1854,7 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
   };
 
   const now = Date.now();
-  const openSession = (s: Session) => { setAnonId(s.anon_id); setToken(s.token); setMode('case'); clearQuery(); };
+  const openSession = (s: Session) => { setAnonId(s.anon_id); setToken(s.token); setMode('case'); scrubUrl(); };
 
   if (mode === 'new') return <NewCase t={t} lang={lang} onHave={() => setMode('rejoin')} onDone={openSession} onHelper={onHelper} />;
   if (mode === 'locked') return <Unlock t={t} anonId={anonId} token={token} onOpen={() => setMode('case')} onSwitch={() => setMode('rejoin')} />;
@@ -1966,7 +1994,7 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
         </button>
       </div>
       {msg && <p className="err">{msg}</p>}
-      <div style={{ display: 'none' }}><QRCodeSVG id="case-qr" value={localStorage.getItem('rejoin_key') ? `${location.origin}/?rejoin=${localStorage.getItem('rejoin_key')}` : `${location.origin}/?id=${anonId}`} size={140} /></div>
+      <div style={{ display: 'none' }}><QRCodeSVG id="case-qr" value={localStorage.getItem('rejoin_key') ? credLink('rejoin', localStorage.getItem('rejoin_key')!) : caseLink(anonId)} size={140} /></div>
     </div>
   );
 
@@ -1994,7 +2022,7 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
         </div>
       ))}
       {!appts.some(a => !a.done) && <p className="hint">{t.apptEmpty}</p>}
-      <div style={{ display: 'none' }}><QRCodeSVG id="case-qr" value={localStorage.getItem('rejoin_key') ? `${location.origin}/?rejoin=${localStorage.getItem('rejoin_key')}` : `${location.origin}/?id=${anonId}`} size={140} /></div>
+      <div style={{ display: 'none' }}><QRCodeSVG id="case-qr" value={localStorage.getItem('rejoin_key') ? credLink('rejoin', localStorage.getItem('rejoin_key')!) : caseLink(anonId)} size={140} /></div>
     </div>
   );
 
@@ -2037,7 +2065,7 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
       <div className="btnrow">
         <button className="primary wide" onClick={consent} disabled={!ready}>{t.shareBtn}</button>
       </div>
-      {share && <div className="secret">{t.shareCode}: <b className="mono">{share}</b><br /><QRCodeSVG value={`${location.origin}/?id=${anonId}&share=${share}`} size={90} /><div className="hint">{t.shareCodeHint}</div></div>}
+      {share && <div className="secret">{t.shareCode}: <b className="mono">{share}</b><br /><QRCodeSVG value={shareLink(anonId, share)} size={90} /><div className="hint">{t.shareCodeHint}</div></div>}
       {codes.length > 0 && (
         <>
           <h3>{t.myCodes}</h3>
@@ -2072,7 +2100,7 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
       {back}
       <h3>{t.hubKeyTitle}</h3>
       <MyKey t={t} anonId={anonId} token={token} onSwitch={() => setMode('rejoin')} />
-      <div style={{ display: 'none' }}><QRCodeSVG id="case-qr" value={localStorage.getItem('rejoin_key') ? `${location.origin}/?rejoin=${localStorage.getItem('rejoin_key')}` : `${location.origin}/?id=${anonId}`} size={140} /></div>
+      <div style={{ display: 'none' }}><QRCodeSVG id="case-qr" value={localStorage.getItem('rejoin_key') ? credLink('rejoin', localStorage.getItem('rejoin_key')!) : caseLink(anonId)} size={140} /></div>
       <div className="btnrow">
         <button onClick={printSheet} disabled={!ready}>{t.printBtn}</button>
       </div>
@@ -2233,7 +2261,7 @@ function Family({ t, anonId, token, ready, onCount }: { t: Record<string, string
         <div className="secret">
           <p>{t.famChildKeys}</p>
           <div className="mono">{child.anon_id} · PIN {child.pin}</div>
-          <QRCodeSVG value={`${location.origin}/?rejoin=${child.rejoin_key}`} size={110} />
+          <QRCodeSVG value={credLink('rejoin', child.rejoin_key)} size={110} />
           <p className="hint">{t.famChildHint}</p>
           <button className="sm" onClick={() => setChild(null)}>{t.hide}</button>
         </div>
@@ -2380,11 +2408,17 @@ function HelperEntry({ t, onOpen, onCancel }: {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // Accept a pasted link in any field: people paste what they were sent.
+  // Accept a pasted link in any field: people paste what they were sent. Codes
+  // now ride in the fragment (#?id=..&share=..), but links handed out before
+  // that change carry a query string, and an NGO may well have one saved in a
+  // case file -- so read both.
   const fromLink = (s: string) => {
     try {
       const u = new URL(s.trim());
-      const a = u.searchParams.get('id'), b = u.searchParams.get('share');
+      const hash = u.hash.replace(/^#\/?/, '');
+      const hp = new URLSearchParams(hash.slice(hash.indexOf('?') + 1));
+      const a = hp.get('id') || u.searchParams.get('id');
+      const b = hp.get('share') || u.searchParams.get('share');
       return a && b ? { a, b } : null;
     } catch { return null; }
   };
@@ -2414,7 +2448,7 @@ function HelperEntry({ t, onOpen, onCancel }: {
       <input value={code} onChange={e => setCode(e.target.value)} placeholder={t.helperCodePh} autoCapitalize="characters"
         onKeyDown={e => { if (e.key === 'Enter') submit(); }} />
       <label>{t.helperPaste}</label>
-      <input value={link} onChange={e => setLink(e.target.value)} placeholder="https://…/?id=…&share=…"
+      <input value={link} onChange={e => setLink(e.target.value)} placeholder="https://…/#?id=…&share=…"
         onKeyDown={e => { if (e.key === 'Enter') submit(); }} />
       <div className="btnrow">
         <button className="primary" onClick={submit} disabled={busy}>{t.helperOpen}</button>
@@ -3026,7 +3060,7 @@ function BatchTool({ t }: { t: Record<string, string> }) {
           <div style={{ display: 'none' }} ref={qrsRef}>
             {batch.keys.map((k, i) => (
               <div key={k} className="sticker">
-                <QRCodeSVG value={`${location.origin}/?invite=${k}`} size={110} marginSize={2} />
+                <QRCodeSVG value={credLink('invite', k)} size={110} marginSize={2} />
                 <div className="no">{t.stickerNo} #{i + 1} · <span className="mono">{batch.batch_id}</span></div>
                 <div className="brand">refugeestatus.eu</div>
               </div>

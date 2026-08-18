@@ -57,14 +57,19 @@ export async function scanCamera(video: HTMLVideoElement, onHit: (text: string) 
 }
 
 // Extract a rejoin key from whatever the QR/link contains:
-//   https://host/?rejoin=KEY, ?rejoin=KEY, bare KEY, or legacy JSON {anon_id,token}.
+//   https://host/#?rejoin=KEY (current), https://host/?rejoin=KEY (older links and
+//   printed stickers), ?rejoin=KEY, #rejoin=KEY, bare KEY, or legacy JSON
+//   {anon_id,token}.
+// The `[?&#]` class is what makes the fragment form work: keys moved into the
+// fragment so they are never sent to a server (see link.ts), but a sticker
+// printed before that is still valid and must still scan.
 export function parseRejoin(text: string): { key?: string; legacy?: { anon_id: string; token: string } } {
   const t = text.trim();
   try {
     const j = JSON.parse(t);
     if (j.anon_id && j.token) return { legacy: j };
   } catch { /* not JSON */ }
-  const m = t.match(/[?&](?:rejoin|invite)=([A-Za-z0-9_-]{8,})/);
+  const m = t.match(/[?&#](?:rejoin|invite)=([A-Za-z0-9_-]{8,})/);
   if (m) return { key: m[1] };
   if (/^[A-Za-z0-9_-]{12,}$/.test(t)) return { key: t };
   return {};

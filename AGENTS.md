@@ -2,7 +2,7 @@
 
 Anonymous, tamper-evident tracking of refugee whereabouts. Refugees register
 and receive a public anonymous ID (RS-XXXX-XXXX) plus a one-time secret token.
-They check in with timestamp/GPS/center/status, upload documents, and issue
+They check in with timestamp/center/status, upload documents, and issue
 consent share codes for NGOs. Public sees only anonymous aggregates.
 
 ## Architecture
@@ -16,12 +16,29 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
 
 - **No emojis anywhere in the UI.** Plain-text markers only (`[rs]`, `[doc]`, `!`, `OK`);
   the few icons are inline stroked SVG (`Icon`, `CloseIcon` in `App.tsx`).
-- **Facility (Einrichtung) from GPS**: the check-in no longer hands people a
-  dropdown of every camp in the country. `MyCase` holds one shared position
-  (`pos`/`locate`, one permission prompt for both check-in and picker);
-  `CenterPicker` calls `GET /api/centers/near?lat&lon` and offers the facility
-  the position falls inside (`MATCH_M` 900 m), else the nearest few as tappable
-  rows with distances plus a search box. Motion is stateful, not decorative:
+- **No coordinates are stored. Anywhere.** A check-in records timestamp, status
+  and *facility*; `/api/checkin` and `/api/family/checkin` **discard** any
+  `lat`/`lon` in the body rather than store it (old bundles and offline-queued
+  check-ins still send them). The facility is resolved **on the device**:
+  `web/src/geo.ts` (`distM`, `MATCH_M` 900 m, `matchCenters`, `coarse`) matches
+  the position against the public centres list, which is ~6 KB and downloaded
+  anyway — so the inference costs no transmission. A self-reported lat/lon was
+  never independent corroboration (it is this phone saying where this phone was,
+  which picking the facility already says) but it *was* a permanent movement
+  history of people obliged to be somewhere. `scripts/strip-coords.mjs` removed
+  the coordinates from all pre-existing rows (resealing `priv`, recomputing
+  `priv_commit` and rechaining; safe only because those were test rows).
+  The **one exception** is `POST /api/centers/propose` and `/:id/confirm`: putting
+  a *place* on a public map, chosen by the user, still `coarse()`-rounded (~110 m)
+  and stored on the facility row, never beside the case. Confirm must check the
+  position server-side or anyone could vouch for a camp from across the country.
+  `GET /api/centers/near` survives for old clients only, marked `Deprecation`.
+- **Facility (Einrichtung) from the position**: the check-in does not hand people
+  a dropdown of every camp in the country. `MyCase` holds one shared position
+  (`pos`/`locate`, one permission prompt for both check-in and picker; `locate()`
+  coarsens at the source, so a precise fix never exists in the app);
+  `CenterPicker` matches locally and offers the facility the position falls
+  inside, else the nearest few as tappable rows with distances plus a search box. Motion is stateful, not decorative:
   `.radar` sweeps while the fix is taken, `.pop`/`.optIn` on arrival, the pin
   tick draws itself once chosen; everything collapses under
   `prefers-reduced-motion`.
@@ -125,8 +142,8 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
 - **Append-only event log**: never UPDATE/DELETE rows in `events`. Each event is
   hash-chained (`hash = sha256(prev_hash + canonical payload)`) → tamper-evident,
   publicly auditable via `GET /api/audit/:anonId`.
-- **Privacy**: secret tokens stored only as sha256. Public endpoint exposes no GPS,
-  notes, or documents. Private data requires `X-Case-Token` (owner) or
+- **Privacy**: secret tokens stored only as sha256. Public endpoint exposes no
+  notes or documents (and there are no coordinates to expose). Private data requires `X-Case-Token` (owner) or
   `X-Share-Code` (NGO consent, expiring, revocable). **No IP is stored anywhere,
   including in memory**: the registration rate limiter is keyed by the same
   peppered, 7-day-expiring `ipHash()` as the sybil signals, and the app writes no
@@ -204,8 +221,10 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
      publish the counting rule and the per-tier counts. `?include=all` returns the
      unweighted figures so the filter itself is auditable.
   3. *detection* — hourly correlation scan: same-network same-day bursts
-     (`RS_BURST_MIN`, default 6 creators) and GPS-cell/10-min clones
-     (`RS_CLONE_MIN`, default 3). Flags exclude a case from public table and
+     (`RS_BURST_MIN`, default 6 creators) and same-facility/10-min clones
+     (`RS_CLONE_MIN`, default 3) — keyed on `center_id`, which the public case
+     table already shows, so the scan reads nothing that is not already public.
+     `cellHash()` is a retired no-op; check-ins carry no position to hash. Flags exclude a case from public table and
      figures but never delete it, and are reversed once the case behaves like a
      real person.
   Privacy: no raw IP is stored, only `sha256(daily pepper + ip)`; pepper and hash
@@ -231,7 +250,7 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   the cases of people who travel together. Deliberately flat and defensive — no
   owner, no admin, nothing an abusive relative or smuggler can hold over anyone:
   - members see only what the public table already shows (id, status, centre,
-    last-seen **day**); never GPS, notes, documents or appointments;
+    last-seen **day**); never notes, documents or appointments;
   - joining needs a single-use 6-character code, valid 10 minutes, typed by the
     joiner (`/api/family/code`, `/api/family/join`, 5 attempts/h);
   - leaving is unilateral and instant, no confirmation, no notice
@@ -247,7 +266,7 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
     registering together is not flagged; each member still pays their own PoW.
 - **Offline proof**: `GET /api/proof/:anonId` (owner token) returns an
   Ed25519-signed `rsp1.<b64u payload>.<b64u sig>` snapshot (id, status, center,
-  chain head/len — no GPS/notes). Verified in-browser via WebCrypto with cached
+  chain head/len — no notes). Verified in-browser via WebCrypto with cached
   `/api/proof-key`, or server fallback `POST /api/proof/verify`.
 - **PWA/offline**: `web/public/sw.js` (never caches authenticated responses),
   `web/src/offline.ts` localStorage outbox replays queued check-ins on
@@ -321,9 +340,13 @@ curl -s localhost:8787/api/audit/<ANON_ID>   # chain_intact must be true
   `tx(key)` in `MyCase` returns `t[key + 'Long']` from 640px (`useMedia`) and
   falls back to `t[key]`. Add a `…Long` key only where the extra words earn
   their space; never make the short one long.
-- **GPS toggle**: `Toggle` component, on by default, opt-out persisted in
-  `localStorage.gps_off`. It says what is on and what off costs. Do not turn it
-  back into a checkbox.
+- **Location toggle**: `Toggle` component, on by default, opt-out persisted in
+  `localStorage.gps_off`. It now means "use my location *on this phone* to fill
+  in the facility" — the copy (`gpsOn`/`gpsWhy`/`gpsWhyLong`, all 14 locales)
+  must not imply a position is sent or saved, because none is. Off simply means
+  the user picks the facility from the list; the check-in counts the same. Do not
+  turn it back into a checkbox, and do not re-add a "with your location" chip to
+  the `Receipt` — it would describe something that did not happen.
 - **First-run `HowCard`**: three steps, of which step 2 (check in) is marked as
   repeating — the single thing users get wrong. Shown until the second check-in,
   reopenable via "?" in the case header.

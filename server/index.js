@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import db, { sha256, appendEvent, createCaseKey, dekFor, readPriv, sealPriv, seal, open } from './db.js';
 import { signProof, SIGN_PUB_RAW } from './keys.js';
 import * as family from './family.js';
-import { ipHash, cellHash, forgetOldSignals, issueChallenge, checkPow, noteAnchor, trustMap, trustOf, scanSybil, COUNTED } from './sybil.js';
+import { ipHash, forgetOldSignals, issueChallenge, checkPow, noteAnchor, trustMap, trustOf, scanSybil, COUNTED } from './sybil.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -406,18 +406,18 @@ app.post('/api/checkin', (req, res) => {
   const anon_id = auth(req);
   if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const { status, center_id, note } = req.body;
-  // Coarsened on arrival (~110 m): the purpose is "which facility, on which
-  // day", which 900 m matching already satisfies, so a metre-precise fix is
-  // extra detail about a person with no extra use to their case. Clients round
-  // too; doing it here as well means an old cached bundle or a check-in queued
-  // offline by the previous version cannot smuggle precision back in.
-  const lat = coarse(Number(req.body?.lat)), lon = coarse(Number(req.body?.lon));
+  // A check-in stores no coordinates. The facility is worked out on the device
+  // (web/src/geo.ts) from a position that never leaves it, and the facility is
+  // what the record needs: "which place, on which day".
+  //
+  // Any lat/lon in the body is DISCARDED rather than stored. Older bundles and
+  // check-ins queued offline by a previous version still send them, and the
+  // honest thing to do with data we have promised not to keep is to drop it at
+  // the door -- not to keep it because a client was out of date. Nothing is
+  // rejected: the check-in itself is far more important than this argument.
   const r = appendEvent({
-    anon_id, kind: 'checkin', status, center_id,
-    lat: Number.isFinite(lat) ? lat : null, lon: Number.isFinite(lon) ? lon : null, note,
-    // the only derivative of the position that outlives the sealed blob, and it
-    // is peppered, coarse and deleted after a week (see sybil.js)
-    cell_hash: cellHash(lat, lon),
+    anon_id, kind: 'checkin', status, center_id, note,
+    lat: null, lon: null,
   });
   res.json({ ok: true, ...r });
 });
@@ -521,10 +521,30 @@ app.get('/api/public/:anonId', (req, res) => {
 });
 
 // --- Centres -----------------------------------------------------------------
-// Listing supports ?lat=&lon=: every row then carries its distance in metres and
-// the list is sorted nearest-first, which is what the check-in form uses to
-// preselect the facility instead of asking a frightened person to find their own
-// camp in a dropdown of dozens.
+// Where a position may still be sent, and why.
+//
+// A check-in sends none: the device names the facility itself. Two endpoints
+// below are the deliberate exception, and both are the same kind of act -- the
+// person is putting a PLACE on a public map, not filing their own whereabouts:
+//
+//   POST /api/centers/propose  a facility we do not know yet. Someone is held
+//     somewhere that is not in the register (a new container camp, a police
+//     building used as one), and without this the app can only offer them
+//     "unknown". The coordinates they send become a public row, described to
+//     everyone -- so this is publication, chosen, not tracking.
+//
+//   POST /api/centers/:id/confirm  vouching that a proposed facility is real and
+//     is where it claims to be. Here the server must check the position itself:
+//     if it took the client's word, one person could confirm a camp from the
+//     other side of the country and the register would be worth nothing.
+//
+// Both round to ~110 m first (coarse), which the 900 m match radius absorbs
+// completely: what the sender has is not the facility's address, it is where they
+// were standing when they typed, and that may be where they sleep. Neither
+// position is stored against the person: propose keeps it on the facility row,
+// confirm keeps only sha256(center|case) to stop double voting.
+//
+// Listing supports ?lat=&lon= for older clients; the current app never uses it.
 const R_EARTH = 6371000;
 function distM(a, b, c, d) {
   const rad = x => (x * Math.PI) / 180;
@@ -1272,11 +1292,11 @@ app.post('/api/family/checkin', (req, res) => {
   const child = String(req.body?.child || '');
   if (!family.guards(anon_id, child)) return res.status(403).json({ error: 'not your dependent', code: 'not_your_dependent' });
   const { status, center_id } = req.body;
-  const lat = coarse(Number(req.body?.lat)), lon = coarse(Number(req.body?.lon));
+  // No coordinates, exactly as for an adult's own check-in -- and least of all
+  // for a child's record, which the child inherits and cannot yet consent to.
   const r = appendEvent({
     anon_id: child, kind: 'checkin', status, center_id, note: 'by guardian',
-    lat: Number.isFinite(lat) ? lat : null, lon: Number.isFinite(lon) ? lon : null,
-    cell_hash: cellHash(lat, lon),
+    lat: null, lon: null,
   });
   res.json({ ok: true, ...r });
 });

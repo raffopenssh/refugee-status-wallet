@@ -69,11 +69,12 @@ function Datenschutz() {
         zufällige anonyme ID und einen geheimen Zugangs-Token, der nur als Hash (SHA-256)
         gespeichert wird. Wir kennen Ihren Namen nicht und können ihn nicht erfahren.</p>
       <p><b>Daraus folgt aber nicht, dass wir keine personenbezogenen Daten verarbeiten.</b> Wir
-        tun es, und zwar in erheblichem Umfang: GPS-Positionen, frei geschriebene Notizen,
-        Fotos behördlicher Schriftstücke und Termintitel sind Angaben über eine identifizierbare
+        tun es, und zwar in erheblichem Umfang: frei geschriebene Notizen, Fotos behördlicher
+        Schriftstücke und Termintitel sind Angaben über eine identifizierbare
         Person im Sinne von Art. 4 Nr. 1 DSGVO — auch ohne Namen, denn eine Kette von
-        Standorten und Verfahrensdokumenten macht einen Menschen unterscheidbar und im Zweifel
-        auffindbar. Ein Bescheid oder eine Ladung lässt überdies typischerweise auf
+        Aufenthaltsorten und Verfahrensdokumenten macht einen Menschen unterscheidbar und im
+        Zweifel auffindbar. Dass wir keine Koordinaten speichern (3.1), ändert daran nichts:
+        Auch die Folge „welche Einrichtung, an welchem Tag“ ist eine Aussage über einen Menschen. Ein Bescheid oder eine Ladung lässt überdies typischerweise auf
         Aufenthaltsstatus, Herkunft und häufig auf Fluchtgründe schließen; damit handelt es sich
         regelmäßig um <b>besondere Kategorien personenbezogener Daten nach Art. 9 Abs. 1 DSGVO</b>{' '}
         (etwa Daten, aus denen die ethnische Herkunft, politische Meinungen, religiöse
@@ -84,18 +85,43 @@ function Datenschutz() {
         Verarbeitung beruht auf Ihrer ausdrücklichen Einwilligung, die Daten sind fallweise
         einzeln verschlüsselt, und die Löschung zerstört den Schlüssel, nicht nur die Anzeige.</p>
       <AnchorH base="/datenschutz" id="daten" text="3. Erhobene Daten">3. Erhobene Daten</AnchorH>
-      <p id="daten-3-1"><b>3.1 Selbst eingetragene Falldaten.</b> Zeitstempel, Status, Einrichtung, optionale
-        GPS-Position, optionale Notizen, optionale Termine und optionale Dokumentfotos. Diese
+      <p id="daten-3-1"><b>3.1 Selbst eingetragene Falldaten.</b> Zeitstempel, Status, Einrichtung,
+        optionale Notizen, optionale Termine und optionale Dokumentfotos. Diese
         Daten sind privat und nur mit dem geheimen Token der betroffenen Person oder einem von
         ihr ausgestellten, zeitlich befristeten und widerrufbaren Freigabecode abrufbar; sie
         erscheinen nie in der öffentlichen Tabelle (3.2).</p>
+      <p><b>Keine Standortdaten.</b> Die Anwendung speichert <b>keine Koordinaten</b> — weder
+        genaue noch gerundete. Ein Check-in hält fest: Zeitpunkt, Status und <i>Einrichtung</i>.
+        Welche Einrichtung das ist, ermittelt <b>ausschließlich Ihr Gerät</b>: Die Liste der
+        Einrichtungen ist öffentlich und wird auf Ihr Telefon geladen, dort wird Ihre Position mit
+        dieser Liste verglichen, der Name eingetragen — und die Position anschließend verworfen.
+        Sie wird nicht übertragen und nicht gespeichert.</p>
+      <p>Diese Einschränkung ist bewusst und kostet den Nachweis nichts. Eine selbst gemeldete
+        Koordinate ist keine unabhängige Bestätigung, sondern nur die Aussage dieses Telefons
+        darüber, wo dieses Telefon war — also genau das, was die Angabe der Einrichtung ohnehin
+        schon sagt. Was eine gespeicherte Koordinate zusätzlich erzeugen würde, ist ein
+        lückenloses Bewegungsprofil von Menschen, die häufig verpflichtet sind, sich an einem
+        bestimmten Ort aufzuhalten. Das ist der gefährlichste denkbare Datensatz in diesem
+        Zusammenhang, und wir führen ihn nicht.</p>
+      <p>Der Schalter „Meinen Standort verwenden“ (Voreinstellung „ein“, jederzeit umschaltbar)
+        bedeutet daher: <i>auf diesem Gerät</i> die Einrichtung selbst ausfüllen. Ist er aus,
+        wählen Sie die Einrichtung aus einer Liste; der Check-in zählt unverändert.</p>
+      <p><b>Die einzige Ausnahme, und sie ist Ihre Entscheidung.</b> Wer an einem Ort festgehalten
+        wird, der im Verzeichnis fehlt, kann diese Einrichtung <i>vorschlagen</i> (und eine
+        vorgeschlagene bestätigen). Dabei wird eine auf etwa 110 m gerundete Position
+        übermittelt, denn nur so lässt sich ein Ort überhaupt auf eine Karte setzen und von
+        anderen überprüfen. Das ist eine <b>Veröffentlichung über einen Ort</b>, die Sie aktiv
+        auslösen, keine Erfassung Ihres Aufenthalts: Die Koordinate wird am Datensatz der{' '}
+        <i>Einrichtung</i> gespeichert, nicht an Ihrem Fall. In Ihrer Ereigniskette erscheint
+        ausschließlich der Name der vorgeschlagenen Einrichtung, ohne Koordinaten. Bei einer
+        Bestätigung wird nur <span className="mono">sha256(Einrichtung|Fall)</span> gespeichert,
+        um Doppelabstimmungen zu verhindern — daraus lässt sich kein Fall zurücklesen.</p>
       <p><b>Rechtsgrundlage.</b> Art. 6 Abs. 1 lit. a DSGVO (Einwilligung) und, soweit
         besondere Kategorien betroffen sind — wovon wir bei allen Notizen und Dokumenten
         ausgehen —, <b>Art. 9 Abs. 2 lit. a DSGVO (ausdrückliche Einwilligung)</b>. Die
         Einwilligung wird je Vorgang erteilt: Es gibt keinen Sammel-Haken bei der Anmeldung,
-        sondern jede Positionsangabe, jede Notiz und jeder Upload ist eine eigene, bewusste
-        Handlung. Die GPS-Erfassung ist einzeln abschaltbar (Schalter im Check-in, Voreinstellung
-        „an“, jederzeit widerruflich), und ein Check-in bleibt auch ohne Position gültig. Ein
+        sondern jeder Check-in, jede Notiz und jeder Upload ist eine eigene, bewusste
+        Handlung. Ein
         Widerruf wirkt für die Zukunft; für die Vergangenheit greift die Löschung nach
         Abschnitt 5.</p>
       <p><b>Was wir ausdrücklich nicht wollen.</b> Die Upload-Funktion ist für behördliche
@@ -106,7 +132,7 @@ function Datenschutz() {
         Inhalte nicht — was Sie hochladen, verarbeiten wir.</p>
       <p id="daten-3-2"><b>3.2 Öffentliche Daten.</b> Öffentlich sichtbar sind nur: anonyme ID, Status,
         Zeitstempel, Zahl der Check-ins, Tage im System und ggf. der Name der Einrichtung —
-        keine GPS-Punkte, Notizen oder Dokumente.</p>
+        keine Notizen und keine Dokumente.</p>
       <p id="daten-3-3"><b>3.3 Zugriffsprotokoll.</b> Jeder Zugriff über einen Freigabecode wird protokolliert
         und ist für die betroffene Person einsehbar (Transparenz gem. Art. 15 DSGVO).</p>
       <p id="daten-3-4"><b>3.4 Server-Logfiles.</b> Die Anwendung selbst führt kein Zugriffsprotokoll: es werden
@@ -134,17 +160,18 @@ function Datenschutz() {
         Anker dient ausschließlich der Preisbildung des Rechennachweises, nicht der
         Wiedererkennung von Personen. Ergänzend werden auffällige Muster automatisiert
         markiert: viele neue Fälle aus einem Netz am selben Tag ohne eigenständige Aktivität, oder
-        mehrere junge Fälle, die im selben Zehn-Minuten-Fenster vom selben Ort einchecken. Für die
-        zweite Prüfung wird die Position <b>nicht im Klartext</b> ausgewertet, sondern nur ein auf
-        etwa 100 m gerundeter, täglich neu gepfefferter Hash, der nach 7 Tagen gelöscht wird: Die
-        Prüfung kann damit erkennen, dass zwei Check-ins am selben Ort erfolgten, aber nicht, um
-        welchen Ort es sich handelt. Markierte Fälle werden aus den veröffentlichten Zahlen
+        mehrere junge Fälle, die im selben Zehn-Minuten-Fenster in <i>derselben Einrichtung</i>
+        einchecken. Die zweite Prüfung verwendet dazu die <b>Einrichtung</b>, die in der
+        öffentlichen Falltabelle ohnehin sichtbar ist; sie greift also auf keine Angabe zu, die
+        nicht bereits öffentlich ist, und sie benötigt keine Koordinaten. Der früher dafür
+        verwendete gerundete Standort-Hash wurde ersatzlos abgeschafft, weil Check-ins keine
+        Position mehr übermitteln. Markierte Fälle werden aus den veröffentlichten Zahlen
         ausgenommen, aber niemals gelöscht, und die Markierung wird aufgehoben, sobald sich der
         Fall wie ein realer Verlauf verhält.
         Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an der Integrität
         der veröffentlichten Statistik und am Schutz vor automatisierter Massenanlage).</p>
       <p id="daten-3-6"><b>3.6 Verschlüsselung und Zugriff im Haus.</b> Alle privaten Inhalte —
-        GPS-Positionen, Notizen, Dateinamen, Dokumentinhalte und Termintitel — werden vor dem
+        Notizen, Dateinamen, Dokumentinhalte und Termintitel — werden vor dem
         Schreiben in die Datenbank verschlüsselt (AES-256-GCM). Jeder Fall hat dafür einen
         eigenen, zufälligen Schlüssel, der selbst nur verschlüsselt gespeichert wird; ein Fall
         lässt sich also nicht mit dem Schlüssel eines anderen öffnen. In der Datenbankdatei und
@@ -163,14 +190,34 @@ function Datenschutz() {
         ist Teil einer Hash-Kette, damit niemand — auch wir nicht — nachträglich unbemerkt etwas
         ändern kann. In die Kette geht dabei <i>nicht</i> der Inhalt selbst ein, sondern ein
         gesalzener Hash davon (eine kryptografische Festlegung). Das hat zwei Folgen: Aus der
-        öffentlich prüfbaren Kette lässt sich kein Standort und keine Notiz rekonstruieren oder
+        öffentlich prüfbaren Kette lässt sich keine Notiz und kein Dokument rekonstruieren oder
         erraten, und eine Löschung nach Abschnitt 5 zerstört die Kette nicht. Der Nachweis, dass
         Ihr Verlauf unverändert ist, bleibt Ihnen also auch dann erhalten, wenn Sie die Inhalte
         löschen lassen.</p>
-      <AnchorH base="/datenschutz" id="cookies" text="4. Cookies">4. Cookies</AnchorH>
-      <p>Diese Website verwendet keine Cookies und keine Tracking-Dienste von Drittanbietern.
-        Anmeldedaten (anonyme ID, Token) sowie der unter 3.5 beschriebene Geräte-Anker werden
-        ausschließlich lokal auf Ihrem Gerät (localStorage) gespeichert.</p>
+      <AnchorH base="/datenschutz" id="cookies" text="4. Cookies und lokale Speicherung">4. Cookies und lokale Speicherung</AnchorH>
+      <p><b>Diese Website setzt keine Cookies</b> — keine technisch notwendigen, keine
+        Analyse-Cookies, keine von Dritten. Es gibt daher auch keinen Cookie-Banner, und es
+        besteht nichts, dem Sie zustimmen oder widersprechen müssten. Ein Cookie würde bei
+        jeder einzelnen Anfrage automatisch mitgesendet; genau das wollen wir nicht.</p>
+      <p>Stattdessen bleibt alles, was Ihr Gerät sich merken muss, <b>auf dem Gerät</b>
+        (localStorage/sessionStorage) und wird nur dann mitgeschickt, wenn es für eine
+        bestimmte Anfrage gebraucht wird: anonyme ID und Zugangs-Token, der QR-/Wiedereinstiegs­schlüssel,
+        Ihre Sprachwahl, der Standort-Schalter, die Warteschlange für Offline-Check-ins sowie der
+        unter 3.5 beschriebene Geräte-Anker. Das Löschen der Website-Daten im Browser
+        entfernt all das restlos; ohne QR-Code und PIN ist der Fall dann allerdings auch für
+        Sie nicht mehr erreichbar (Abschnitt 6).</p>
+      <p id="daten-4-2"><b>Geheimnisse stehen nicht in der Adresse.</b> Wiedereinstiegs­schlüssel,
+        Einladungs­schlüssel und Freigabecodes werden im <i>Fragment</i> eines Links übergeben
+        (hinter dem <span className="mono">#</span>). Ein Fragment wird von Browsern
+        <b>niemals an den Server gesendet</b>: Der Schlüssel verlässt Ihr Gerät nicht und kann
+        damit auch in keinem Server- oder Proxy-Protokoll landen. Unmittelbar nach dem Öffnen
+        entfernt die Anwendung ihn zusätzlich aus der Adresszeile, damit er nicht in der
+        Browser-Chronik oder auf einem Screenshot stehen bleibt. Auch die privaten Schnittstellen
+        werden ohne Ihre ID in der Adresse aufgerufen (<span className="mono">/api/me/…</span>),
+        sodass selbst aus Protokollen vorgelagerter Systeme nicht hervorgeht, welcher Fall
+        gelesen wurde. Ältere Links und bereits gedruckte Aufkleber, die den Schlüssel noch als
+        Abfrageparameter enthalten, funktionieren weiterhin; die Anwendung weist in diesem Fall
+        darauf hin und bietet an, QR-Code und Link zu ersetzen.</p>
       <AnchorH base="/datenschutz" id="speicherdauer" text="5. Speicherdauer und Löschung">5. Speicherdauer und Löschung</AnchorH>
       <p>Falldaten werden gespeichert, bis die betroffene Person die Löschung veranlasst. Es gibt
         keine automatische Löschfrist, weil der Zweck — ein Nachweis über Monate und Jahre — genau
@@ -178,7 +225,7 @@ function Datenschutz() {
       <p><b>Wie die Löschung technisch wirkt.</b> Die Anwendung bietet eine sofortige
         Selbstlöschung („Meine privaten Daten löschen“). Dabei wird nicht bloß ein Feld
         geleert, sondern <b>der fallbezogene Schlüssel vernichtet</b> (Art. 17 DSGVO). Weil
-        GPS-Punkte, Notizen, Dokumente und Termintitel ausschließlich mit diesem Schlüssel
+        Notizen, Dokumente und Termintitel ausschließlich mit diesem Schlüssel
         verschlüsselt vorliegen (3.6), sind sie danach auch dort unlesbar, wo wir sie nicht mehr
         erreichen können: in Sicherungskopien und in jeder Kopie der Datenbankdatei, die
         irgendwann angelegt wurde. Zusätzlich werden die Chiffrate in der aktiven Datenbank
@@ -214,8 +261,8 @@ function Datenschutz() {
           unabhängig von uns nachrechnen lässt.</li>
         <li><b>Löschung:</b> „Meine privaten Daten löschen“, mit den in Abschnitt 5 beschriebenen
           Wirkungen und einer Bestätigung.</li>
-        <li><b>Widerruf der Einwilligung:</b> jederzeit; der GPS-Schalter wirkt sofort für alle
-          künftigen Check-ins, Freigabecodes lassen sich einzeln widerrufen.</li>
+        <li><b>Widerruf der Einwilligung:</b> jederzeit; künftige Check-ins, Notizen und Uploads
+          unterbleiben einfach, und Freigabecodes lassen sich einzeln widerrufen.</li>
         <li><b>Berichtigung:</b> Das Ereignisprotokoll ist bewusst nicht überschreibbar — sonst
           wäre es als Nachweis wertlos. Eine Korrektur erfolgt daher durch einen neuen Eintrag,
           der den alten richtigstellt; die ursprüngliche Angabe bleibt sichtbar, damit niemand

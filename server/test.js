@@ -550,7 +550,10 @@ test('consent: a share code opens history, documents, appointments and export', 
   const hist = await j(await fetch(`${B}/api/case/${a.anon_id}?${q}`));
   assert.strictEqual(hist.access, 'consent');
   const checkin = hist.events.find(e => e.kind === 'checkin');
-  assert.strictEqual(checkin.lat, 48.2, 'consent includes GPS');
+  assert.ok(checkin, 'consent includes the check-in history');
+  // No GPS to include: check-ins do not send coordinates any more (the facility
+  // is resolved on the device), so there is nothing here for a code to unlock.
+  assert.strictEqual(checkin.lat ?? null, null, 'and there are no coordinates to reveal');
   const doc = hist.events.find(e => e.kind === 'document');
   const dl = await fetch(`${B}/api/case/${a.anon_id}/doc/${doc.seq}?${q}`);
   assert.strictEqual(await dl.text(), 'hello', 'document downloadable with the code');
@@ -712,13 +715,14 @@ test('an erased case still verifies as a chain', async () => {
 test('the event commitment does not leak the private values', async () => {
   const a = await register();
   const H = { 'X-Case-Token': a.token };
-  await post('/api/checkin', { anon_id: a.anon_id, status: 'reception', lat: 48.0117, lon: 16.2925 }, H);
+  await post('/api/checkin', { anon_id: a.anon_id, status: 'reception', note: 'held since tuesday' }, H);
   const ex = await j(await fetch(`${B}/api/export/${a.anon_id}`, { headers: H }));
   const ev = ex.events.find(e => e.kind === 'checkin');
-  // The stored position is the coarsened one (~110 m), so the values a verifier
-  // opens the commitment with are the values we kept, not the ones sent.
+  // The commitment is opened with the values actually kept. Coordinates are no
+  // longer among them, so the guessable space is the note alone.
   const guess = JSON.stringify({
-    lat: 48.012, lon: 16.293, note: null, doc_name: null, doc_mime: null, doc_type: null,
+    lat: null, lon: null, note: 'held since tuesday',
+    doc_name: null, doc_mime: null, doc_type: null,
   });
   // Knowing the exact values is not enough without the salt.
   assert.notStrictEqual(crypto.createHash('sha256').update(guess).digest('hex'), ev.priv_commit,
@@ -787,26 +791,36 @@ test('private endpoints work with no ID in the URL', async () => {
   assert.notStrictEqual(other.anon_id, a.anon_id);
 });
 
-// Data minimisation is a promise the code has to keep against its own future.
-// The phone can offer millimetres; the purpose ("which facility, on which day")
-// is satisfied at 900 m. So a precise fix is refused at the door rather than
-// merely not asked for -- an old cached bundle, a check-in queued offline by a
-// previous version, or plain curl must not be able to put a doorway into the DB.
-test('positions are coarsened on arrival, whatever the client sends', async () => {
+// Data minimisation is a promise the code has to keep against its own future,
+// and against its own past: old bundles and check-ins queued offline by a
+// previous version still send coordinates. A promise not to store them has to be
+// kept by the server, or it is only a promise about the client we shipped today.
+test('a check-in stores no coordinates, whatever the client sends', async () => {
   const a = await register();
   const H = { 'X-Case-Token': a.token };
   await post('/api/checkin', {
     anon_id: a.anon_id, status: 'reception',
-    lat: 48.01173456789, lon: 16.29254321,   // metre-precise, as a phone gives it
+    lat: 48.01173456789, lon: 16.29254321,   // as an older client would send
+    note: 'arrived at night',
   }, H);
+
+  // Not in the owner's own export -- the most privileged view there is.
   const ex = await j(await fetch(`${B}/api/export/${a.anon_id}`, { headers: H }));
   const ev = ex.events.find(e => e.kind === 'checkin');
-  assert.strictEqual(ev.private.lat, 48.012, 'latitude is rounded to 3 decimals');
-  assert.strictEqual(ev.private.lon, 16.293, 'longitude is rounded to 3 decimals');
-  // Which is still comfortably inside the radius used to name a facility, so
-  // minimisation costs the person nothing.
-  assert.ok(Math.abs(ev.private.lat - 48.01173456789) * 111000 < 900,
-    'the rounding error is far smaller than the facility match radius');
+  assert.strictEqual(ev.private.lat, null, 'no latitude anywhere');
+  assert.strictEqual(ev.private.lon, null, 'no longitude anywhere');
+  assert.strictEqual(ev.private.note, 'arrived at night', 'but the note the person wrote is kept');
+
+  // And not in the database file, in any column or any sealed blob.
+  const { default: Database } = await import('better-sqlite3');
+  const raw = new Database(path.join(dir, 'test.db'), { readonly: true });
+  const row = raw.prepare("SELECT lat, lon, priv, cell_hash FROM events WHERE anon_id=? AND kind='checkin'").get(a.anon_id);
+  raw.close();
+  assert.strictEqual(row.lat, null, 'no plaintext latitude column');
+  assert.strictEqual(row.lon, null, 'no plaintext longitude column');
+  assert.strictEqual(row.cell_hash, null, 'and no location cell hash: that signal is retired');
+  // 48.0117 would appear in the sealed JSON if it had been kept.
+  assert.ok(!row.priv.includes(Buffer.from('48.01')), 'not even inside the ciphertext');
 });
 
 // The facility list is public data, so the client can hold it and match on the

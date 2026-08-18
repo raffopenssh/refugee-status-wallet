@@ -5,8 +5,12 @@
 // exe.dev/any static host, and a bookmarked deep path would 404 without server
 // rewrite rules. It is also the privacy-cheap option — a fragment is never
 // sent to the server, so no proxy log ever learns which screen of "my case"
-// someone was on. Nothing secret goes in it either: identifiers and codes stay
-// in the query string, where they already were.
+// someone was on.
+//
+// Credentials are in the fragment too, but not here -- see link.ts. The rule for
+// THIS module is unchanged and still absolute: nothing identifying goes in the
+// *route* part of the hash. A route is displayed, bookmarked and screenshotted;
+// `#/mycase/docs` must stay true of everybody.
 import { useMemo, useSyncExternalStore } from 'react';
 
 const LISTENERS = new Set<() => void>();
@@ -33,9 +37,4 @@ export function navigate(path: string, replace = false) {
   } else {
     location.hash = hash;
   }
-}
-
-/** Drop the query string (id/rejoin/invite/share) but keep the screen address. */
-export function clearQuery() {
-  history.replaceState(null, '', location.pathname + location.hash);
 }

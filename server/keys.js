@@ -49,6 +49,14 @@ function legacyKey(anonId) {
   return Buffer.from(crypto.hkdfSync('sha256', MASTER, Buffer.alloc(0), `rs-doc:${anonId}`, 32));
 }
 
+// Public, non-secret name for the operator's own key material. Truncated
+// sha256 of the master key: it identifies *which* key opened a case in a
+// timeline entry (and would change if the key were ever rotated or replaced),
+// while revealing nothing that helps anyone open anything. Displayed to users,
+// so it must stay stable across restarts — it is derived, not generated.
+export const OPERATOR_KEY_REF = 'OP-' +
+  crypto.createHash('sha256').update('rs-keyref:v1').update(MASTER).digest('hex').slice(0, 4).toUpperCase();
+
 export function newDek() { return crypto.randomBytes(32); }
 
 // A wrapped DEK is bound to its case id (AAD), so a wrapped key lifted from one

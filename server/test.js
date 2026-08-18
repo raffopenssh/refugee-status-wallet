@@ -985,6 +985,74 @@ test('the Art. 9 consent notice exists in every language', async () => {
   }
 });
 
+// The privacy notice (3.3) and the About page both promise that a person sees
+// every read of their private data by anyone else, with the key that was used.
+// These tests are what keeps that promise from quietly becoming decorative.
+test('access ledger: a share-code read lands in the owner\'s chain, naming the key', async () => {
+  const a = await register();
+  const H = { 'X-Case-Token': a.token };
+  await post('/api/checkin', { anon_id: a.anon_id, status: 'reception', note: 'private' }, H);
+  const c = await j(await post('/api/consent', { anon_id: a.anon_id }, H));
+  assert.ok(/^K-/.test(c.key_ref), 'a consent gets a key reference');
+  assert.notStrictEqual(c.key_ref, c.code, 'the reference is not the credential');
+
+  const before = await j(await fetch(`${B}/api/me/case`, { headers: H }));
+  assert.strictEqual(before.events.filter(e => e.kind === 'access').length, 0,
+    'the owner reading their own case records nothing');
+
+  await fetch(`${B}/api/case/${a.anon_id}?share=${c.code}`);
+  const after = await j(await fetch(`${B}/api/me/case`, { headers: H }));
+  const acc = after.events.filter(e => e.kind === 'access');
+  assert.strictEqual(acc.length, 1, 'the helper read is recorded');
+  assert.deepStrictEqual(acc[0].access, { via: 'consent', key_ref: c.key_ref, action: 'case' });
+  assert.ok(!JSON.stringify(after.events).includes(c.code), 'the share code itself is never in the chain');
+
+  // A lawyer working through a case is one entry, not one per click...
+  await fetch(`${B}/api/case/${a.anon_id}?share=${c.code}`);
+  const again = await j(await fetch(`${B}/api/me/case`, { headers: H }));
+  assert.strictEqual(again.events.filter(e => e.kind === 'access').length, 1, 'repeats coalesce');
+  // ...but a different kind of read is a different fact.
+  await fetch(`${B}/api/export/${a.anon_id}?share=${c.code}`);
+  const ex = await j(await fetch(`${B}/api/me/case`, { headers: H }));
+  const kinds = ex.events.filter(e => e.kind === 'access').map(e => e.access.action).sort();
+  assert.deepStrictEqual(kinds, ['case', 'export']);
+
+  // Being read must never make somebody look active or present.
+  const pub = (await j(await fetch(`${B}/api/public`))).find(r => r.anon_id === a.anon_id);
+  const own = ex.events.filter(e => e.kind !== 'access');
+  assert.strictEqual(pub.last_seen, own[own.length - 1].ts,
+    'last_seen is the last thing the person did, not the last time somebody looked');
+  const pubCase = await j(await fetch(`${B}/api/public/${a.anon_id}`));
+  assert.strictEqual(pubCase.events.filter(e => e.kind === 'access').length, 0,
+    'and is not in the public timeline');
+
+  // The row stays in the public chain (it has to, or the chain would not verify)
+  // but its kind is masked: "this person has a lawyer" is itself a disclosure.
+  const audit = await j(await fetch(`${B}/api/audit/${a.anon_id}`));
+  assert.ok(audit.chain_intact, 'chain still verifies for anyone');
+  assert.ok(audit.events.some(e => e.kind === null), 'public sees a row with no kind');
+  const mine = await j(await fetch(`${B}/api/audit/${a.anon_id}`, { headers: H }));
+  assert.ok(mine.events.some(e => e.kind === 'access'), 'the owner sees what it was');
+});
+
+test('access ledger: entries survive erasure, so a read cannot be laundered', async () => {
+  const a = await register();
+  const H = { 'X-Case-Token': a.token };
+  await post('/api/checkin', { anon_id: a.anon_id, status: 'reception', note: 'secret note' }, H);
+  const c = await j(await post('/api/consent', { anon_id: a.anon_id }, H));
+  await fetch(`${B}/api/case/${a.anon_id}?share=${c.code}`);
+  await post('/api/erase', { anon_id: a.anon_id }, H);
+
+  const after = await j(await fetch(`${B}/api/me/case`, { headers: H }));
+  const acc = after.events.filter(e => e.kind === 'access');
+  assert.strictEqual(acc.length, 1, 'the access entry is still there after erasure');
+  assert.strictEqual(acc[0].redacted ?? false, false, 'and still readable');
+  assert.strictEqual(acc[0].access.key_ref, c.key_ref, 'including which key was used');
+  const ci = after.events.find(e => e.kind === 'checkin');
+  assert.ok(ci.redacted, 'while the person\'s own content is gone');
+  assert.ok((await j(await fetch(`${B}/api/audit/${a.anon_id}`))).chain_intact);
+});
+
 // must run last: exhausts the per-IP registration limit (RS_REG_LIMIT=100)
 test('register is rate-limited per IP', async () => {
   let got429 = false;

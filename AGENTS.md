@@ -148,6 +148,46 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   including in memory**: the registration rate limiter is keyed by the same
   peppered, 7-day-expiring `ipHash()` as the sybil signals, and the app writes no
   access log of its own (Datenschutz 3.4 says exactly that).
+- **Every read of private data by anyone but the owner is an event in the chain**
+  (`kind:'access'`). The hook is `dekFor()` in `server/db.js` — the single place a
+  per-case key is unwrapped — so no endpoint, script or future route can produce
+  plaintext without the person seeing it. Do not add a second decryption path.
+  - The context travels in an `AsyncLocalStorage` (`withAccess`/`setAccess`), set
+    once per request (`actionOf(req.path)` → `case|document|export|appointments|
+    calendar`) and narrowed by `auth()` (`via:'owner'`) or `consentAccess()`
+    (`via:'consent'`, `key_ref`). **The default is `via:'operator'`** on purpose:
+    a forgotten context produces a visible extra entry, never a silent read.
+    Writes run inside `withAccess({via:'write'})` — writing is not reading, and it
+    also stops `appendEvent` re-entering the recorder.
+  - **Key references, never credentials**: `K-XXXX` minted per share code at
+    `POST /api/consent`, `OP-XXXX` derived from the master key
+    (`OPERATOR_KEY_REF`). Printable, citable in a court filing, useless as a key.
+    The share code itself never enters the chain — the consent/revoke notes name
+    the reference.
+  - Owner reads are **not** recorded (the log would be all noise and the one
+    foreign read would drown), and repeats coalesce per
+    (case, via, key_ref, action) for `RS_ACCESS_WINDOW_MS` (15 min) — a lawyer
+    opening eleven documents is one entry.
+  - Access events never move `last_seen`, never appear in the public table or
+    `/api/public/:anonId`, and never count as activity or trust: **being read must
+    not make someone look present.** `GET /api/audit/:anonId` keeps the row (the
+    chain must verify) but returns `kind: null` to non-owners — "this person has a
+    lawyer" is itself a disclosure.
+  - Facts are stored twice: the sealed, hash-covered `priv` note
+    (authoritative) and plaintext `events.acc_via/acc_key_ref/acc_action`, which
+    `readPriv` reconstructs so **access entries survive erasure unredacted**.
+    `priv_salt` outlives erasure, so `priv_commit` still catches an edit to the
+    plaintext copy. If erasure wiped these, a read could be laundered by
+    encouraging the person to erase.
+  - UI: `AccessLine` on the case home (quiet when nothing happened), slim
+    `.tl-acc` rows in the timeline, and the `access` view (`#/mycase/access`,
+    per-key list with revoke + the chained timeline). Operator entries are the
+    only ones with a colour. Promised in Legal 3.3/3.6 and About; kept honest by
+    the two `access ledger:` server tests.
+  - **Honest residual risk, stated in Legal 3.6 and About**: whoever holds the DB
+    file *and* `keys.json` decrypts outside this process, and nothing in-process
+    can see that. The claim is "no read *through this service* is invisible", not
+    "nobody can read".
 - **An erased case is a tombstone**: `blockWritesToErasedCases` (middleware, so a
   new endpoint cannot forget it) refuses every authenticated non-GET on a case
   with `erased=1` with **410 + `case_erased`**. Before this, a post-erasure
@@ -213,7 +253,8 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
     on-device) and denies the rest. Tests: `every response carries the privacy
     headers the notice promises`, `private responses are never cacheable, public
     reads are`, `a document is served inert, whatever it claims to be`.
-- **Erasure** (`POST /api/erase`) blanks lat/lon/note/doc_* on every event,
+- **Erasure** (`POST /api/erase`) blanks lat/lon/note/doc_* on every event
+  **except `kind='access'`** (see the access ledger above),
   **deletes appointments** (their titles are free text people typed), revokes all
   share codes and cuts family links. Anything added later that stores user prose
   must be erased here too.

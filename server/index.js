@@ -3,7 +3,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import db, { sha256, appendEvent, createCaseKey, dekFor, readPriv, sealPriv, seal, open } from './db.js';
+import db, { sha256, appendEvent, createCaseKey, dekFor, readPriv, sealPriv, seal, open,
+  withAccess, setAccess, currentAccess, parseAccessNote } from './db.js';
 import { signProof, SIGN_PUB_RAW } from './keys.js';
 import * as family from './family.js';
 import { ipHash, forgetOldSignals, issueChallenge, checkPow, noteAnchor, trustMap, trustOf, scanSybil, COUNTED } from './sybil.js';
@@ -14,6 +15,23 @@ const app = express();
 app.set('trust proxy', 'loopback'); // vite dev proxy forwards X-Forwarded-For
 app.disable('x-powered-by');       // version banners help nobody but a scanner
 app.use(express.json({ limit: '8mb' }));
+
+// --- Access context ----------------------------------------------------------
+// Every request runs inside one (see withAccess/recordAccess in db.js). It
+// carries which credential is opening private data and what kind of read it is,
+// and that is what lands in the person's own timeline. Installed as the first
+// middleware so no route can run outside it, and defaulting to the *worst*
+// interpretation ('operator'): a path that reads a case without saying who it is
+// produces a visible entry rather than a silent read. `action` is derived from
+// the path so a new endpoint is labelled sensibly without being asked to.
+function actionOf(p) {
+  if (p.includes('/doc/')) return 'document';
+  if (p.startsWith('/api/export') || p.startsWith('/api/me/export')) return 'export';
+  if (p.includes('calendar.ics')) return 'calendar';
+  if (p.includes('appointment')) return 'appointments';
+  return 'case';
+}
+app.use((req, _res, next) => withAccess({ action: actionOf(req.path) }, next));
 
 // --- Response hardening ------------------------------------------------------
 //
@@ -128,13 +146,16 @@ function auth(req) {
   if (!token) return null;
   const token_hash = sha256(String(token));
   const anon_id = req.params.anonId || req.body?.anon_id;
+  // Proving ownership is what makes a read *not* third-party access, so the
+  // access context is narrowed here, at the only place that can prove it.
+  const ok = (row) => { if (row) setAccess({ via: 'owner', key_ref: null }); return row ? row.anon_id : null; };
   if (anon_id) {
     const row = db.prepare('SELECT anon_id FROM cases WHERE anon_id=? AND token_hash=?')
       .get(anon_id, token_hash);
-    return row ? row.anon_id : null;
+    return ok(row);
   }
   const row = db.prepare('SELECT anon_id FROM cases WHERE token_hash=?').get(token_hash);
-  return row ? row.anon_id : null;
+  return ok(row);
 }
 
 // An erased case is a tombstone, not an account.
@@ -216,7 +237,11 @@ function migrateLegacyBlobs() {
   }
   if (n) console.log(`re-sealed ${n} legacy document blob(s) under per-case keys`);
 }
-migrateLegacyBlobs();
+// Wrapped as a 'write' access: these run at startup, they move ciphertext
+// between formats rather than showing anything to anybody, and an entry in every
+// person's timeline saying their case was read on every deploy would be both
+// untrue and deafening.
+withAccess({ via: 'write' }, migrateLegacyBlobs);
 
 // --- One-time migration: seal legacy plaintext GPS and notes ------------------
 // Rows written before sealed events kept lat/lon/note/doc_name in plain columns.
@@ -249,7 +274,7 @@ function sealLegacyPlaintext() {
   })();
   console.log(`sealed ${n} legacy plaintext event field(s) under per-case keys`);
 }
-sealLegacyPlaintext();
+withAccess({ via: 'write' }, sealLegacyPlaintext);
 
 function staffAuth(req) {
   const k = req.headers['x-staff-key'] || req.query?.staff;
@@ -548,13 +573,19 @@ app.post('/api/consent', (req, res) => {
   const anon_id = auth(req);
   if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const code = randId(2, 4, 'SHARE');
+  // The public name of this key. It is what the timeline shows when the code is
+  // used, so the person can tell "my lawyer" from "the counselling service"
+  // without the code itself ever being displayed again: a code is a credential,
+  // a reference is a label, and only one of the two belongs on a screen someone
+  // might photograph or hand around.
+  const key_ref = randId(1, 4, 'K');
   const created_at = new Date().toISOString();
   const days = Math.min(Number(req.body?.days) || 30, 365);
   const expires_at = new Date(Date.now() + days * 864e5).toISOString();
-  db.prepare('INSERT INTO consents (code, anon_id, created_at, expires_at) VALUES (?,?,?,?)')
-    .run(code, anon_id, created_at, expires_at);
-  appendEvent({ anon_id, kind: 'consent', note: `share code issued, expires ${expires_at}` });
-  res.json({ code, expires_at });
+  db.prepare('INSERT INTO consents (code, anon_id, created_at, expires_at, key_ref) VALUES (?,?,?,?,?)')
+    .run(code, anon_id, created_at, expires_at, key_ref);
+  appendEvent({ anon_id, kind: 'consent', note: `share code ${key_ref} issued, expires ${expires_at}` });
+  res.json({ code, key_ref, expires_at });
 });
 
 // --- Public table: anonymous, aggregated only ---
@@ -565,7 +596,7 @@ app.get('/api/public', (req, res) => {
   const rows = db.prepare(`
     SELECT c.anon_id, c.created_at,
       (SELECT status FROM events e WHERE e.anon_id=c.anon_id AND e.status IS NOT NULL ORDER BY seq DESC LIMIT 1) AS status,
-      (SELECT ts FROM events e WHERE e.anon_id=c.anon_id ORDER BY seq DESC LIMIT 1) AS last_seen,
+      (SELECT ts FROM events e WHERE e.anon_id=c.anon_id AND kind NOT IN ('access') ORDER BY seq DESC LIMIT 1) AS last_seen,
       (SELECT COUNT(*) FROM events e WHERE e.anon_id=c.anon_id AND kind='checkin') AS checkins,
       (SELECT ct.name FROM events e JOIN centers ct ON ct.id=e.center_id
          WHERE e.anon_id=c.anon_id AND e.center_id IS NOT NULL ORDER BY seq DESC LIMIT 1) AS center,
@@ -610,7 +641,7 @@ app.get('/api/public/:anonId', (req, res) => {
   const events = db.prepare(`
     SELECT e.ts, e.kind, e.status, ct.name AS center
     FROM events e LEFT JOIN centers ct ON ct.id=e.center_id
-    WHERE e.anon_id=? ORDER BY e.seq`).all(req.params.anonId);
+    WHERE e.anon_id=? AND e.kind != 'access' ORDER BY e.seq`).all(req.params.anonId);
   if (!events.length) return res.status(404).json({ error: 'unknown id', code: 'unknown_id' });
   res.json({ anon_id: req.params.anonId, events });
 });
@@ -797,15 +828,19 @@ function consentAccess(req, anonId, action) {
   const now = Date.now();
   const misses = (shareFails.get(key) || []).filter(t => now - t < 3600_000);
   if (misses.length >= 20) { shareFails.set(key, misses); return null; }
-  const c = db.prepare(`SELECT anon_id, code FROM consents WHERE code=? AND anon_id=? AND revoked=0
+  const c = db.prepare(`SELECT anon_id, code, key_ref FROM consents WHERE code=? AND anon_id=? AND revoked=0
     AND expires_at > ?`).get(String(code), anonId, new Date().toISOString());
   if (!c) {
     misses.push(now); shareFails.set(key, misses);
     if (shareFails.size > 10000) shareFails.clear();
     return null;
   }
-  db.prepare('INSERT INTO access_log (anon_id, code, ts, action) VALUES (?,?,?,?)')
-    .run(c.anon_id, c.code, new Date().toISOString(), action);
+  // From here on, this request is a share-code read. The entry in the person's
+  // timeline and in access_log is written by db.js the moment private data is
+  // actually unsealed -- so an authenticated request that reads nothing private
+  // (a 404, a revoked document) does not claim in their record that someone read
+  // their file. The key reference, not the code, is what gets recorded.
+  setAccess({ via: 'consent', key_ref: c.key_ref, code: c.code, action });
   return c.anon_id;
 }
 
@@ -818,18 +853,28 @@ app.get('/api/case/:anonId', (req, res) => {
     if (a) { anon_id = a; via = 'consent'; }
   }
   if (!anon_id) return res.status(403).json({ error: 'permission required (token or share code)', code: 'permission_required_token_or_share_code' });
+  // The key is opened *before* the history is read, so that when someone else is
+  // reading this case, the entry recording it is already part of the history they
+  // are handed -- and part of the history the owner sees a second later. A
+  // transparency record that lags one request behind is one people learn to
+  // distrust.
+  const dek = dekFor(anon_id);
   const rows = db.prepare(`
     SELECT e.seq, e.ts, e.kind, e.status, e.anon_id, e.payload_v, e.priv, e.priv_commit, e.redacted,
            e.lat, e.lon, e.note, e.doc_name, e.doc_mime, e.doc_type, e.prev_hash, e.hash,
+           e.acc_via, e.acc_key_ref, e.acc_action,
            ct.name AS center
     FROM events e LEFT JOIN centers ct ON ct.id=e.center_id
     WHERE e.anon_id=? ORDER BY e.seq`).all(anon_id);
-  const dek = dekFor(anon_id);
   const events = rows.map(r => {
     const p = readPriv(r, dek);
     return {
       seq: r.seq, ts: r.ts, kind: r.kind, status: r.status, center: r.center,
       lat: p.lat, lon: p.lon, note: p.note, doc_name: p.doc_name, doc_type: p.doc_type,
+      // An access entry is handed over parsed as well as raw: the client renders
+      // it in the reader's language, and the raw note stays exactly as it was
+      // written into the chain so it can still be checked against priv_commit.
+      access: r.kind === 'access' ? parseAccessNote(p.note) : undefined,
       // an erased event says so instead of quietly looking like an empty one
       redacted: p.redacted, prev_hash: r.prev_hash, hash: r.hash,
     };
@@ -842,7 +887,7 @@ app.get('/api/case/:anonId/doc/:seq', (req, res) => {
   let anon_id = auth(req);
   if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'document');
   if (!anon_id) return res.status(403).json({ error: 'permission required', code: 'permission_required' });
-  const d = db.prepare(`SELECT anon_id, ts, payload_v, priv, priv_commit, redacted, doc_name, doc_mime, doc_blob
+  const d = db.prepare(`SELECT anon_id, ts, kind, payload_v, priv, priv_commit, redacted, doc_name, doc_mime, doc_blob
     FROM events WHERE seq=? AND anon_id=? AND kind='document'`).get(req.params.seq, anon_id);
   if (!d) return res.status(404).json({ error: 'not found', code: 'not_found' });
   const dek = dekFor(anon_id);
@@ -890,18 +935,21 @@ function contentDisposition(name) {
 app.get('/api/consents/:anonId', (req, res) => {
   const anon_id = auth(req);
   if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
-  const consents = db.prepare('SELECT code, created_at, expires_at, revoked FROM consents WHERE anon_id=? ORDER BY created_at DESC').all(anon_id);
-  const accesses = db.prepare('SELECT code, ts, action FROM access_log WHERE anon_id=? ORDER BY ts DESC LIMIT 200').all(anon_id);
+  const consents = db.prepare('SELECT code, key_ref, created_at, expires_at, revoked FROM consents WHERE anon_id=? ORDER BY created_at DESC').all(anon_id);
+  const accesses = db.prepare('SELECT via, key_ref, code, ts, action FROM access_log WHERE anon_id=? ORDER BY id DESC LIMIT 200').all(anon_id);
   res.json({ consents, accesses });
 });
 
 app.post('/api/consent/revoke', (req, res) => {
   const anon_id = auth(req);
   if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
-  const r = db.prepare('UPDATE consents SET revoked=1 WHERE code=? AND anon_id=?')
-    .run(String(req.body?.code || ''), anon_id);
+  const code = String(req.body?.code || '');
+  const row = db.prepare('SELECT key_ref FROM consents WHERE code=? AND anon_id=?').get(code, anon_id);
+  const r = db.prepare('UPDATE consents SET revoked=1 WHERE code=? AND anon_id=?').run(code, anon_id);
   if (!r.changes) return res.status(404).json({ error: 'unknown code', code: 'unknown_code' });
-  appendEvent({ anon_id, kind: 'consent', note: `share code ${req.body.code} revoked` });
+  // The chain names the key reference, not the code: the chain is exportable and
+  // quotable, and a live share code in a court filing is a live share code.
+  appendEvent({ anon_id, kind: 'consent', note: `share code ${row?.key_ref || '-'} revoked` });
   res.json({ ok: true });
 });
 
@@ -913,7 +961,8 @@ app.get('/api/export/:anonId', (req, res) => {
   const rows = db.prepare(`
     SELECT e.seq, e.ts, e.kind, e.status, e.center_id, e.payload_v, e.anon_id,
            e.priv, e.priv_salt, e.priv_commit, e.redacted,
-           e.lat, e.lon, e.note, e.doc_name, e.doc_mime, e.doc_type, e.prev_hash, e.hash, ct.name AS center
+           e.lat, e.lon, e.note, e.doc_name, e.doc_mime, e.doc_type, e.prev_hash, e.hash,
+           e.acc_via, e.acc_key_ref, e.acc_action, ct.name AS center
     FROM events e LEFT JOIN centers ct ON ct.id=e.center_id WHERE e.anon_id=? ORDER BY e.seq`).all(anon_id);
   const dek = dekFor(anon_id);
   const events = rows.map(r => {
@@ -940,6 +989,7 @@ app.get('/api/export/:anonId', (req, res) => {
         lat: p.lat, lon: p.lon, note: p.note,
         doc_name: p.doc_name, doc_mime: p.doc_mime, doc_type: p.doc_type,
       },
+      access: r.kind === 'access' ? parseAccessNote(p.note) : undefined,
       redacted: p.redacted,
     };
   });
@@ -954,6 +1004,7 @@ app.get('/api/export/:anonId', (req, res) => {
     chain_note: 'Verify each event: hash = sha256(prev_hash + payload). For payload_v 2, payload = JSON.stringify({anon_id, ts, kind, status, center_id, priv_commit}) in exactly that key order with nulls kept. For payload_v 1 (older events), payload = JSON.stringify({anon_id, ts, kind, status, center_id, lat, lon, note, doc_name[, doc_type]}), doc_type present only if non-null. The first prev_hash is the literal string GENESIS, and every later prev_hash must equal the previous event\'s hash. Independent check: GET /api/audit/' + anon_id,
     commit_note: 'For payload_v 2, the private values are not in the payload; a salted commitment is. Check that the private data shown here is the data that was recorded: priv_commit = sha256(priv_salt + JSON.stringify({lat, lon, note, doc_name, doc_mime, doc_type})) in exactly that key order, nulls kept. This is what lets an erased event stay verifiable: the chain never contained the values, so deleting them breaks nothing, and nobody can substitute different values afterwards either.',
     erasure_note: 'Events with "redacted": true were erased under Art. 17 GDPR. The per-case encryption key was destroyed, so the operator cannot restore them from any backup. Their hashes still recompute; only the content is gone.',
+    access_note: 'Events with kind "access" record that private case data was opened by someone other than the case owner. Their note has the fixed form "access via=<consent|operator> key=<key reference> action=<case|document|export|appointments|calendar>". They are appended by the same code path that unwraps the per-case encryption key, so within this application no private field can be read without one, and they are chained like every other event: removing, back-dating or editing one breaks the chain shown above. A key reference (K-XXXX for a share code the person issued, OP-XXXX for the operator key) names the credential used and is not a credential. Owner reads are deliberately not recorded, and repeated reads by the same key within 15 minutes collapse into the first entry.',
     // Honesty about the one case that does NOT recompute. Old events (payload_v
     // 1) hashed the private values directly, so once those values are erased
     // their hash cannot be recomputed by anyone. We do not silently omit this:
@@ -1012,7 +1063,7 @@ app.get('/api/stats', (req, res) => {
   const ctxQ = db.prepare(`
     SELECT
       (SELECT status FROM events e WHERE e.anon_id=? AND e.status IS NOT NULL ORDER BY seq DESC LIMIT 1) AS status,
-      (SELECT ts FROM events e WHERE e.anon_id=? ORDER BY seq DESC LIMIT 1) AS last_seen,
+      (SELECT ts FROM events e WHERE e.anon_id=? AND kind NOT IN ('access') ORDER BY seq DESC LIMIT 1) AS last_seen,
       (SELECT COUNT(*) FROM events e WHERE e.anon_id=? AND kind='checkin') AS checkins,
       (SELECT ct.name FROM events e JOIN centers ct ON ct.id=e.center_id
          WHERE e.anon_id=? AND e.center_id IS NOT NULL ORDER BY seq DESC LIMIT 1) AS center,
@@ -1044,7 +1095,7 @@ app.get('/api/stats', (req, res) => {
                             WHERE x.anon_id=e.anon_id AND x.status IS NOT NULL AND x.status!='detention'), 0)
     GROUP BY e.anon_id HAVING days > 60 ORDER BY days DESC LIMIT 200`).all().filter(r => inc(r.anon_id)).slice(0, 50);
   const stale = db.prepare(`
-    SELECT c.anon_id, MAX(e.ts) last_seen FROM cases c JOIN events e ON e.anon_id=c.anon_id
+    SELECT c.anon_id, MAX(e.ts) last_seen FROM cases c JOIN events e ON e.anon_id=c.anon_id AND e.kind NOT IN ('access')
     GROUP BY c.anon_id HAVING julianday('now') - julianday(MAX(e.ts)) > 30
     ORDER BY last_seen LIMIT 200`).all().filter(r => inc(r.anon_id)).slice(0, 50);
   res.json({
@@ -1113,7 +1164,7 @@ app.post('/api/erase', (req, res) => {
     // (2) drop the ciphertext and any legacy plaintext columns. priv_salt and
     //     priv_commit stay: they carry no content and keep the chain checkable.
     db.prepare(`UPDATE events SET redacted=1
-      WHERE anon_id=? AND (priv IS NOT NULL OR doc_blob IS NOT NULL
+      WHERE anon_id=? AND kind != 'access' AND (priv IS NOT NULL OR doc_blob IS NOT NULL
                            OR note IS NOT NULL OR lat IS NOT NULL OR doc_name IS NOT NULL)`).run(anon_id);
     db.prepare(`UPDATE events SET priv=NULL, doc_blob=NULL, cell_hash=NULL,
         lat=NULL, lon=NULL, note=NULL, doc_name=NULL, doc_mime=NULL, doc_type=NULL
@@ -1126,6 +1177,9 @@ app.post('/api/erase', (req, res) => {
     db.prepare('DELETE FROM household_members WHERE anon_id=? OR guardian_id=?').run(anon_id, anon_id);
     // The access log records who read the case, keyed by share code, not by
     // person; it is the person's own transparency record and it goes too.
+    // The *chained* access entries deliberately stay (see db.js): erasure must
+    // destroy what the person wrote, not the record of who read it -- otherwise
+    // any read could be laundered by encouraging the person to erase.
     db.prepare('DELETE FROM access_log WHERE anon_id=?').run(anon_id);
     // Abuse signals about this case are not needed to keep a tombstone honest.
     db.prepare('UPDATE cases SET erased=1, ip_hash=NULL WHERE anon_id=?').run(anon_id);
@@ -1196,7 +1250,7 @@ app.get('/api/public.csv', (_req, res) => {
       CAST(julianday('now') - julianday(c.created_at) AS INTEGER) days_in_system,
       (SELECT status FROM events e WHERE e.anon_id=c.anon_id AND e.status IS NOT NULL ORDER BY seq DESC LIMIT 1) status,
       (SELECT COUNT(*) FROM events e WHERE e.anon_id=c.anon_id AND kind='checkin') checkins,
-      (SELECT ts FROM events e WHERE e.anon_id=c.anon_id ORDER BY seq DESC LIMIT 1) last_seen,
+      (SELECT ts FROM events e WHERE e.anon_id=c.anon_id AND kind NOT IN ('access') ORDER BY seq DESC LIMIT 1) last_seen,
       (SELECT ct.name FROM events e JOIN centers ct ON ct.id=e.center_id
          WHERE e.anon_id=c.anon_id AND e.center_id IS NOT NULL ORDER BY seq DESC LIMIT 1) center
     FROM cases c WHERE c.erased=0 ORDER BY c.created_at`).all();
@@ -1265,8 +1319,9 @@ app.get('/api/appointments/:anonId/calendar.ics', (req, res) => {
   let anon_id = auth(req);
   if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'calendar');
   if (!anon_id) return res.status(403).json({ error: 'permission required', code: 'permission_required' });
+  const dek = dekFor(anon_id);
   const appts = db.prepare('SELECT id, due_ts, title, done, sealed FROM appointments WHERE anon_id=? AND done=0 ORDER BY due_ts').all(anon_id)
-    .map(a => ({ ...a, title: apptTitle(a, dekFor(anon_id)) }))
+    .map(a => ({ ...a, title: apptTitle(a, dek) }))
     .filter(a => a.title);
   const icsDate = iso => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const esc = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
@@ -1443,11 +1498,20 @@ app.post('/api/family/release', (req, res) => {
 });
 
 app.get('/api/audit/:anonId', (req, res) => {
-  const events = db.prepare('SELECT seq, ts, kind, prev_hash, hash FROM events WHERE anon_id=? ORDER BY seq')
+  const rows = db.prepare('SELECT seq, ts, kind, prev_hash, hash FROM events WHERE anon_id=? ORDER BY seq')
     .all(req.params.anonId);
-  if (!events.length) return res.status(404).json({ error: 'unknown id', code: 'unknown_id' });
-  let ok = events[0].prev_hash === 'GENESIS';
-  for (let i = 1; i < events.length; i++) if (events[i].prev_hash !== events[i-1].hash) ok = false;
+  if (!rows.length) return res.status(404).json({ error: 'unknown id', code: 'unknown_id' });
+  let ok = rows[0].prev_hash === 'GENESIS';
+  for (let i = 1; i < rows.length; i++) if (rows[i].prev_hash !== rows[i-1].hash) ok = false;
+  // This endpoint is public, because a tamper-evident record only its operator
+  // can check is not one. But "somebody with a key opened this case on Tuesday"
+  // is not a public fact: for our users it can mean "this person has a lawyer" or
+  // "this file is being examined", which is precisely the signal we exist not to
+  // emit. So the row stays -- the chain must be complete or it cannot be verified
+  // at all -- and only its label is withheld from strangers. The owner, and the
+  // export they can hand to a court, sees all of it.
+  const owner = auth(req) === req.params.anonId;
+  const events = owner ? rows : rows.map(r => r.kind === 'access' ? { ...r, kind: null } : r);
   res.json({ anon_id: req.params.anonId, chain_intact: ok, trust: trustOf(req.params.anonId), events });
 });
 

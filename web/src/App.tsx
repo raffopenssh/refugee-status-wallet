@@ -20,9 +20,9 @@ type Trust = 'verified' | 'active' | 'new' | 'flagged';
 // 'centers' is the merged Facilities & figures tab (former "Centers" + "Statistics").
 type Tab = 'public' | 'mycase' | 'centers' | 'help' | 'about' | 'impressum' | 'datenschutz';
 // Screens inside an open case. One at a time, always reachable from 'home'.
-type View = 'home' | 'checkin' | 'docs' | 'share' | 'appts' | 'family' | 'history' | 'proof' | 'key';
+type View = 'home' | 'checkin' | 'docs' | 'share' | 'appts' | 'family' | 'history' | 'proof' | 'key' | 'access';
 const TABS: Tab[] = ['public', 'mycase', 'centers', 'help', 'about', 'impressum', 'datenschutz'];
-const VIEWS: View[] = ['home', 'checkin', 'docs', 'share', 'appts', 'family', 'history', 'proof', 'key'];
+const VIEWS: View[] = ['home', 'checkin', 'docs', 'share', 'appts', 'family', 'history', 'proof', 'key', 'access'];
 type PubRow = {
   anon_id: string; status: string | null; last_seen: string | null; checkins: number;
   center: string | null; center_type: string | null; days_in_system: number;
@@ -146,6 +146,7 @@ function eventLabel(e: any, t: Record<string, string>) {
     case 'consent': return t.ev_consent;
     case 'erased': return t.ev_erased;
     case 'center_proposed': return t.ev_center_proposed;
+    case 'access': return t.ev_access;
     default: return t['ev_' + e.kind] || e.kind;
   }
 }
@@ -157,11 +158,35 @@ function eventNote(e: any) {
   if (!e.note) return null;
   const m = e.kind === 'appointment' && /^(.*) due (\d{4}-\d{2}-\d{2}T[\d:.]+Z?)$/.exec(e.note);
   if (m) return `${m[1]} — ${fmtT(m[2])}`;
-  // "share code issued, expires 2026-09-14T14:05:40.315Z" is machine text; the
-  // date is the only part a reader cares about, so show it in their locale.
-  const c = e.kind === 'consent' && /^(share code issued, expires )(\S+)$/.exec(e.note);
-  if (c) return `${c[1]}${fmtT(c[2])}`;
+  // "share code K-4F2P issued, expires 2026-09-14T14:05:40.315Z" is machine
+  // text; the key name and the date are the parts a reader cares about, so the
+  // date is shown in their locale.
+  const c = e.kind === 'consent' && /^share code (\S+) (?:issued, expires (\S+)|revoked)$/.exec(e.note);
+  if (c) return c[2] ? `${c[1]} · ${fmtT(c[2])}` : c[1];
   return e.note;
+}
+
+// --- Access entries ----------------------------------------------------------
+// An `access` event says that private data in this case was opened by somebody
+// who is not the person: a helper holding a share code they issued, or the
+// operator's own key. It is written by the server where the case key is
+// unwrapped, so it cannot be skipped, and it is chained like everything else, so
+// it cannot be removed afterwards without breaking the chain.
+//
+// The words are chosen carefully. These entries land in the timeline of somebody
+// who may have very good reasons to be frightened of being looked at, and the
+// commonest case by far is entirely benign: their own lawyer reading the file
+// they were given. So the line states what happened, names the key, and
+// editorialises in neither direction. What it never does is name a person: we do
+// not know who holds a key, and guessing in a UI is worse than silence.
+function accessText(e: any, t: Record<string, string>) {
+  const a = e.access || {};
+  return {
+    who: a.via === 'operator' ? t.accOperator : t.accHelper,
+    key: a.key_ref || '—',
+    what: t['acc_' + (a.action || 'case')] || a.action || '',
+    operator: a.via === 'operator',
+  };
 }
 
 // Icon per event kind. A row of identical dots forces people to read every
@@ -178,6 +203,9 @@ function EventIcon({ kind }: { kind: string }) {
     case 'registered': return <svg {...p}><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z" /></svg>;
     case 'erased': return <svg {...p}><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>;
     case 'center_proposed': return <svg {...p}><path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" /><circle cx="12" cy="10" r="2.4" /></svg>;
+    // access: an eye. The one glyph nobody needs taught, and the only one in the
+    // timeline that means "this was about someone else, not about you".
+    case 'access': return <svg {...p}><path d="M2 12s3.8-6 10-6 10 6 10 6-3.8 6-10 6-10-6-10-6z" /><circle cx="12" cy="12" r="2.6" /></svg>;
     // check-in: a pin, the same glyph as the app icon
     default: return <svg {...p}><path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" /><path d="M9.2 9.8l2 2 3.6-3.6" /></svg>;
   }
@@ -229,6 +257,26 @@ function Timeline({ events, t, newSeq, onDoc, rail }: {
       {events.map((e, i) => {
         const col = SCOL[e.status || e.kind] || NEUTRAL;
         const isNew = newSeq != null && e.seq === newSeq;
+        // An access entry is a different kind of fact from a check-in: it is not
+        // something the person did. It gets a slimmer row on the same spine —
+        // present, findable and countable, but never louder than the person's own
+        // record. That is the whole difference between transparency and noise.
+        if (e.kind === 'access') {
+          const a = accessText(e, t);
+          return (
+            <div className={`tl-item tl-acc ${a.operator ? 'tl-acc-op' : ''}`}
+              style={{ ['--i' as any]: Math.min(i, 12),
+                ['--c' as any]: a.operator ? 'var(--warn)' : NEUTRAL }} key={e.seq ?? i}>
+              <span className="tl-dot" aria-hidden="true"><EventIcon kind="access" /></span>
+              <div className="tl-accrow">
+                <span className="tl-accwho">{a.who}</span>
+                <span className="chip keyref mono">{a.key}</span>
+                <span className="tl-accwhat">{a.what}</span>
+                <span className="tl-accts">{fmtT(e.ts)}</span>
+              </div>
+            </div>
+          );
+        }
         return (
           <div className={`tl-item ${isNew ? 'tl-new' : ''}`}
             style={{ ['--i' as any]: Math.min(i, 12), ['--c' as any]: col }} key={e.seq ?? i}>
@@ -368,6 +416,43 @@ function LastCheckin({ t, tx, entry }: { t: Record<string, string>; tx: (k: stri
       <span>{fmtT(entry.ts)}</span>
       {days >= 7 && <span className="stale-note">{tx('lastStale')}</span>}
     </div>
+  );
+}
+
+// --- "Has anyone looked at my case?" -----------------------------------------
+//
+// The answer belongs on the home screen, because a fact you have to go looking
+// for is a fact you will not find. But it must not shout: for most people, most
+// of the time, the honest answer is "only you", and a red warning about a lawyer
+// doing exactly what they were asked to do would teach people to fear the one
+// screen they need to trust.
+//
+// So: one quiet line. "Only you" when nothing happened, and when something did,
+// who — by key — and when, tappable through to the full list. An operator read is
+// the one case that is genuinely unusual, and it is the only one that borrows the
+// warn colour.
+function AccessLine({ t, entries, onOpen }: {
+  t: Record<string, string>; entries: any[]; onOpen: () => void;
+}) {
+  const last = entries[0];
+  const op = entries.some((e: any) => e.access?.via === 'operator');
+  const a = last ? accessText(last, t) : null;
+  return (
+    <button type="button" className={`accline ${last ? '' : 'quiet'} ${op ? 'op' : ''}`} onClick={onOpen}>
+      <span className="acc-ic" aria-hidden="true"><EventIcon kind="access" /></span>
+      <span className="acc-txt">
+        <span className="acc-t">{last ? t.accSomeone : t.accNobody}</span>
+        {/* Two short lines beat one long one on a 360px screen: who, then when.
+            The key reference is on the first line because it is the part that
+            distinguishes "my lawyer" from anybody else. */}
+        <span className="acc-s">
+          {a ? <>{a.who} <span className="mono keyinline">{a.key}</span></> : t.accNobodySub}
+        </span>
+        {last && <span className="acc-s">{fmtT(last.ts)}</span>}
+      </span>
+      {entries.length > 1 && <span className="acc-n">{entries.length}</span>}
+      <span className="hub-go" aria-hidden="true"><ChevIcon /></span>
+    </button>
   );
 }
 
@@ -1696,7 +1781,6 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
   const [apptTitle, setApptTitle] = useState('');
   const [apptDue, setApptDue] = useState('');
   const [codes, setCodes] = useState<any[]>([]);
-  const [accesses, setAccesses] = useState<any[]>([]);
   const [trust, setTrust] = useState<Trust | null>(null);
   // How many times this person has checked in. Drives the walkthrough: the
   // second check-in is the moment the "this repeats" message has landed.
@@ -1921,7 +2005,10 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
 
   const loadCodes = async () => {
     const r = await fetch('/api/me/consents', { headers: hdrs });
-    if (r.ok) { const d = await r.json(); setCodes(d.consents); setAccesses(d.accesses); }
+    // Only the key list is taken from here. Who read the case comes out of the
+    // chain (see accessEvents): the same facts, but from the record that cannot
+    // be edited, so the screen showing them can honestly say so.
+    if (r.ok) { const d = await r.json(); setCodes(d.consents); }
   };
 
   const revoke = async (code: string) => {
@@ -2012,6 +2099,12 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
   const docCount = hist.filter((e: any) => e.kind === 'document').length;
   const openAppts = appts.filter(a => !a.done).length;
   const liveCodes = codes.filter((c: any) => !c.revoked && Date.parse(c.expires_at) > now).length;
+  // Read out of the chain rather than out of the server's access_log table, on
+  // purpose: what the person is shown is the tamper-evident record, not a list
+  // that could be edited. Newest first — the question is "recently?".
+  const accessEvents = useMemo(
+    () => hist.filter((e: any) => e.kind === 'access').slice().reverse(), [hist]);
+  const ownHist = useMemo(() => hist.filter((e: any) => e.kind !== 'access'), [hist]);
 
   // Header stays deliberately thin: the ID and two small controls. The QR/PIN
   // card moved into the hub as "My key" — on a 360px screen a big yellow key
@@ -2061,11 +2154,16 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
             front screen. Deliberately NOT a swipeable strip here: anything you
             must know to swipe sideways is invisible to someone who has never
             been taught that gesture. Three rows, all visible, and one obvious
-            button for the rest. */}
-        {hist.length > 0 && (
+            button for the rest.
+            Access entries are left out of *this* list on purpose: three slots
+            answer "what did I last do?", and a busy week with a lawyer would
+            otherwise push the person's own record off their own home screen.
+            They have their own line directly below, and the full history still
+            holds everything in one order. */}
+        {ownHist.length > 0 && (
           <div className="homerail">
             <div className="railhead">{t.hubHistory}</div>
-            <Timeline events={[...hist].reverse().slice(0, 3)} t={t} newSeq={newSeq} />
+            <Timeline events={[...ownHist].reverse().slice(0, 3)} t={t} newSeq={newSeq} />
             {hist.length > 3 && (
               <button className="sm ghost showall" onClick={() => go('history')}>
                 {t.showAll} <ChevIcon />
@@ -2073,6 +2171,10 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
             )}
           </div>
         )}
+        {/* The standing answer to "is anyone else reading this?". On the home
+            screen and not buried in a settings page, because the people who most
+            need to know are the least likely to go hunting for it. */}
+        <AccessLine t={t} entries={accessEvents} onOpen={() => go('access')} />
         {msg && <p className={msg === t.erased ? 'ok' : 'err'}>{msg}</p>}
       </div>
 
@@ -2095,7 +2197,9 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
             badge={hist.length} icon={<ListIcon />} />
           <HubTile onClick={() => go('proof')} i={5} title={t.hubProof} sub={tx('hubProofSub')}
             icon={<ShieldIcon />} />
-          <HubTile onClick={() => go('key')} i={6} title={t.hubKey} sub={tx('hubKeySub')}
+          <HubTile onClick={() => go('access')} i={6} title={t.hubAccess} sub={tx('hubAccessSub')}
+            badge={accessEvents.length} icon={<EyeIcon />} />
+          <HubTile onClick={() => go('key')} i={7} title={t.hubKey} sub={tx('hubKeySub')}
             icon={<KeyIcon />} />
         </div>
         {receipt && (
@@ -2232,22 +2336,90 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
       {codes.length > 0 && (
         <>
           <h3>{t.myCodes}</h3>
-          {codes.map(c => (
-            <div key={c.code} className="appt">
-              <span className="mono">{c.code}</span>
-              <span className="hint">{c.revoked ? t.revoked : `→ ${fmt(c.expires_at)}`}</span>
-              {!c.revoked && <button className="sm" onClick={() => revoke(c.code)}>{t.revoke}</button>}
-            </div>
-          ))}
-          {accesses.length > 0 && (
-            <>
-              <h3>{t.accessLog}</h3>
-              {accesses.slice(0, 10).map((a, i) => <div key={i} className="hint mono">{fmtT(a.ts)} · {a.code} · {a.action}</div>)}
-            </>
-          )}
+          {/* Each key carries its own usage next to it. "This code has been used
+              four times, last on Tuesday" is the fact that makes revoking a
+              decision rather than a guess — and it is the same data as the
+              timeline entries, counted from the same chain. */}
+          {codes.map(c => {
+            const used = accessEvents.filter((e: any) => e.access?.key_ref === c.key_ref);
+            const live = !c.revoked && Date.parse(c.expires_at) > now;
+            return (
+              <div key={c.code} className={`keyrow ${live ? '' : 'dead'}`}>
+                <span className="chip keyref mono">{c.key_ref || '—'}</span>
+                <span className="keyrow-meta">
+                  {/* The code itself stays readable here, and only here: this is
+                      the screen whose job is handing it to a helper. Everywhere
+                      else — timeline, export, chain — the key reference stands in
+                      for it, because those travel. */}
+                  <span className="keyrow-when mono">{c.code}</span>
+                  <span className="keyrow-use">
+                    {c.revoked ? t.revoked : live ? `→ ${fmt(c.expires_at)}` : t.keyExpired}
+                    {' · '}
+                    {used.length ? `${t.keyUsed} ${used.length}` : t.keyUnused}
+                  </span>
+                </span>
+                {!c.revoked && <button className="sm" onClick={() => revoke(c.code)}>{t.revoke}</button>}
+              </div>
+            );
+          })}
         </>
       )}
       {!codes.length && !share && <p className="hint">{t.codesEmpty}</p>}
+      <div className="btnrow">
+        <button className="ghost wide" onClick={() => go('access')}>{t.accessLog}</button>
+      </div>
+    </div>
+  );
+
+  // --- Who opened this case ---------------------------------------------------
+  // The full list, one screen, in the order that answers the question. It is
+  // built from the chain, so the "nothing can be quietly removed" line above it
+  // is a statement about this very list rather than about a table somewhere else.
+  if (view === 'access') return (
+    <div className="card view-in">
+      {back}
+      <h3>{t.accessLog}</h3>
+      <p className="hint">{tx('accIntro')}</p>
+      {accessEvents.length === 0 ? (
+        <div className="laststate none">
+          <b>{t.accNobody}</b><span>{t.accNobodySub}</span>
+        </div>
+      ) : (
+        <>
+          {/* Per key first: "who", then "when", because people revoke keys, not
+              individual reads. Tapping through to the timeline is one step away. */}
+          <div className="keylist">
+            {[...new Map(accessEvents.map((e: any) => [e.access?.key_ref || '—', e])).entries()]
+              .map(([ref, last]: any) => {
+                const n = accessEvents.filter((e: any) => (e.access?.key_ref || '—') === ref).length;
+                const op = last.access?.via === 'operator';
+                const code = codes.find((c: any) => c.key_ref === ref);
+                return (
+                  <div key={ref} className={`keyrow ${op ? 'op' : ''}`}>
+                    <span className="chip keyref mono">{ref}</span>
+                    <span className="keyrow-meta">
+                      <span className="keyrow-when">{op ? t.accOperator : t.accHelper}</span>
+                      {/* Date, not date-and-time: the exact minute is in the list
+                          below, and a row that wraps is a row nobody finishes. */}
+                      <span className="keyrow-use">{t.keyUsed} {n} · {fmt(last.ts)}</span>
+                    </span>
+                    {code && !code.revoked && (
+                      <button className="sm" onClick={() => revoke(code.code)}>{t.revoke}</button>
+                    )}
+                  </div>
+                );
+              })}
+          </div>
+          {/* The operator's key cannot be revoked from here, and a disabled
+              button pretending otherwise would be worse than saying so. */}
+          {accessEvents.some((e: any) => e.access?.via === 'operator') && (
+            <p className="hint">{t.accOperatorWhy}</p>
+          )}
+          <h3>{t.accWhen}</h3>
+          <Timeline events={accessEvents} t={t} />
+        </>
+      )}
+      <p className="hint accfoot">{t.accChain}</p>
     </div>
   );
 

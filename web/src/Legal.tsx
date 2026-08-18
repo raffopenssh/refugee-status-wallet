@@ -158,8 +158,36 @@ function Datenschutz() {
       <p id="daten-3-2"><b>3.2 Öffentliche Daten.</b> Öffentlich sichtbar sind nur: anonyme ID, Status,
         Zeitstempel, Zahl der Check-ins, Tage im System und ggf. der Name der Einrichtung —
         keine Notizen und keine Dokumente.</p>
-      <p id="daten-3-3"><b>3.3 Zugriffsprotokoll.</b> Jeder Zugriff über einen Freigabecode wird protokolliert
-        und ist für die betroffene Person einsehbar (Transparenz gem. Art. 15 DSGVO).</p>
+      <p id="daten-3-3"><b>3.3 Zugriffsprotokoll in der Hash-Kette.</b> Jeder lesende Zugriff auf
+        private Inhalte durch jemand anderen als die betroffene Person wird <b>als Eintrag in den
+        Verlauf des Falls selbst</b> geschrieben — nicht in eine gesonderte Tabelle, die sich
+        unbemerkt leeren ließe. Der Eintrag ist Teil derselben Hash-Kette wie die Check-ins
+        (3.7); Entfernen, Umsortieren oder Zurückdatieren bricht die Kette, die die betroffene
+        Person, ihre Rechtsvertretung und die Öffentlichkeit selbst nachrechnen können. Art. 15
+        DSGVO ist hier deshalb kein Auskunftsverfahren, sondern eine Anzeige im Fall.</p>
+      <p><b>Was ein solcher Eintrag enthält.</b> Zeitpunkt, die Art des Zugriffs (Fall gelesen,
+        Dokument geöffnet, Datenauszug geladen, Termine gelesen) und die <b>Kennung des benutzten
+        Schlüssels</b> — <span className="mono">K-XXXX</span> für einen von der Person selbst
+        erstellten Freigabecode, <span className="mono">OP-XXXX</span> für den Betreiberschlüssel.
+        Diese Kennungen sind <i>Bezeichnungen, keine Geheimnisse</i>: Sie können gezeigt, gedruckt
+        und in einem Schriftsatz zitiert werden, taugen aber nicht zum Zugriff. Der Freigabecode
+        selbst steht in keinem Eintrag. Wiederholte Zugriffe mit demselben Schlüssel innerhalb von
+        15 Minuten werden zu einem Eintrag zusammengefasst, damit eine Anwältin, die elf Dokumente
+        durchsieht, nicht elf Zeilen erzeugt.</p>
+      <p><b>Nicht protokolliert werden die Zugriffe der betroffenen Person auf ihren eigenen
+        Fall.</b> Sonst bestünde der Verlauf überwiegend aus Einträgen über das eigene Blättern,
+        und der eine fremde Zugriff, auf den es ankommt, ginge darin unter. Zugriffseinträge
+        verändern außerdem nie „zuletzt gesehen“, erscheinen nicht in der öffentlichen Tabelle und
+        zählen nicht als Aktivität: <b>Gelesen-werden darf niemanden aktiv aussehen lassen.</b> In
+        der öffentlich abrufbaren Kettenprüfung ist die Zeile vorhanden — die Kette muss aufgehen —,
+        ihre <i>Art</i> ist dort aber unterdrückt: dass jemand eine Rechtsvertretung hat, ist selbst
+        eine Information über diese Person. Vollständig sichtbar ist der Eintrag nur ihr selbst und
+        in ihrem Datenauszug.</p>
+      <p><b>Diese Einträge überleben die Löschung.</b> Nach einer Löschung nach Abschnitt 5 sind
+        Notizen, Dokumente und Termintitel unlesbar; die Zugriffseinträge bleiben lesbar erhalten.
+        Andernfalls ließe sich ein Zugriff nachträglich dadurch aus der Welt schaffen, dass man
+        der betroffenen Person eine Löschung nahelegt. Sie enthalten keine Inhalte, sondern nur
+        Zeitpunkt, Art und Schlüsselkennung — also nichts, was gelöscht werden müsste.</p>
       <p id="daten-3-4"><b>3.4 Server-Logfiles.</b> Die Anwendung selbst führt kein Zugriffsprotokoll: es werden
         zu Anfragen keine IP-Adressen, Referrer oder User-Agents gespeichert. Auch die Begrenzung
         der Registrierungen pro Netz arbeitet ausschließlich mit dem unter 3.5 beschriebenen
@@ -238,9 +266,24 @@ function Datenschutz() {
       <p>Wir sind aber ehrlich über die Grenze: <b>Dies ist keine Ende-zu-Ende-Verschlüsselung.</b>{' '}
         Damit ein Freigabecode einer NGO ein Dokument anzeigen kann, muss der Server es
         entschlüsseln können, solange der Fall besteht. Ein Angreifer mit laufendem Zugriff auf
-        den Server (nicht nur auf die Datei) könnte daher mitlesen. Auch der Betreiber könnte
-        dies technisch tun; wir tun es nicht, protokollieren fachliche Zugriffe über Freigabecodes
-        für die Betroffenen (3.3) und minimieren, was überhaupt gespeichert wird. Wenn Sie ein
+        den Server (nicht nur auf die Datei) könnte daher mitlesen.</p>
+      <p><b>Auch der Betreiber kann es technisch — aber nicht unbemerkt.</b> Die Stelle, an der ein
+        fallbezogener Schlüssel ausgepackt wird, ist im Programm <i>eine einzige</i>, und sie
+        schreibt jeden Vorgang nach 3.3 in die Hash-Kette des Falls. Es gibt daher keinen Weg —
+        keine Schnittstelle, kein Wartungsskript, keine später hinzugefügte Funktion —, auf dem in
+        diesem Programm Klartext entsteht, ohne dass die betroffene Person es in ihrem Verlauf mit
+        der Kennung <span className="mono">OP-XXXX</span> stehen sieht. Ist die Herkunft eines
+        Zugriffs unklar, gilt bewusst die ungünstigste Annahme: Er wird als Betreiberzugriff
+        eingetragen. Ein fehlender Eintrag ist ein Fehler in unsere Richtung, nicht in Ihre. Wir
+        können so einen Zugriff also nicht bestreiten, und wir können ihn auch nicht nachträglich
+        aus der Welt räumen, ohne die Kette zu brechen.</p>
+      <p><b>Die Grenze dieser Zusage, ebenso deutlich:</b> Wer die Datenbankdatei <i>und</i> die
+        Schlüsseldatei des Servers besitzt, kann Inhalte außerhalb dieses Programms entschlüsseln —
+        etwa nach Beschlagnahme beider Dateien oder als Person mit Root-Rechten auf dem Rechner.
+        Ein Vorgang, der die Anwendung nicht durchläuft, kann von ihr auch nicht protokolliert
+        werden; kein Protokoll auf demselben Rechner kann das leisten. Die Zusage lautet also
+        nicht „niemand kann lesen“, sondern: <b>kein Lesen über diesen Dienst bleibt unsichtbar</b>,
+        und wir minimieren, was überhaupt gespeichert wird. Wenn Sie ein
         Dokument als so gefährlich einschätzen, dass ein einzelner Serverzugriff nicht passieren
         darf, laden Sie es nicht hoch — ein Check-in ohne Dokument ist auch ein Nachweis.</p>
       <p id="daten-3-7"><b>3.7 Manipulationssicherheit und Datenschutz gleichzeitig.</b> Jeder Eintrag
@@ -293,8 +336,10 @@ function Datenschutz() {
         verschlüsselt vorliegen (3.6), sind sie danach auch dort unlesbar, wo wir sie nicht mehr
         erreichen können: in Sicherungskopien und in jeder Kopie der Datenbankdatei, die
         irgendwann angelegt wurde. Zusätzlich werden die Chiffrate in der aktiven Datenbank
-        überschrieben, Termine gelöscht, alle Freigabecodes widerrufen, das Zugriffsprotokoll
-        gelöscht und Familienverknüpfungen getrennt. <b>Eine Wiederherstellung ist auch für uns
+        überschrieben, Termine gelöscht, alle Freigabecodes widerrufen, die gesonderte
+        Zugriffstabelle gelöscht und Familienverknüpfungen getrennt. Erhalten bleiben die
+        Zugriffseinträge in der Kette (3.3) — sie enthalten keine Inhalte, und ohne sie wäre eine
+        Löschung ein Weg, einen fremden Zugriff verschwinden zu lassen. <b>Eine Wiederherstellung ist auch für uns
         ausgeschlossen</b> — nicht als Absichtserklärung, sondern weil der Schlüssel nicht mehr
         existiert. Das gilt auch gegenüber späteren behördlichen Auskunftsverlangen.</p>
       <p><b>Was bewusst bleibt.</b> Ein anonymer Reststand (anonyme ID, Zeitpunkte, Status) bleibt

@@ -1,8 +1,9 @@
 import Database from 'better-sqlite3';
 import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { newDek, wrapDek, unwrapDek, seal, open } from './keys.js';
+import { newDek, wrapDek, unwrapDek, seal, open, OPERATOR_KEY_REF } from './keys.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const db = new Database(process.env.RS_DB || path.join(__dirname, 'refugeestatus.db'));
@@ -59,9 +60,50 @@ CREATE TABLE IF NOT EXISTS access_log (
   anon_id TEXT NOT NULL,
   code TEXT NOT NULL,           -- which share code was used
   ts TEXT NOT NULL,
-  action TEXT NOT NULL          -- case | document | export
+  action TEXT NOT NULL          -- case | document | export | appointments | calendar
 );
 `);
+
+// --- Reading a case is an event, not a log line -------------------------------
+// The privacy notice used to say "the operator could technically read your data;
+// we don't". A promise is not a control. Every read of private data by anyone
+// other than the owner now appends an `access` event to the case's hash chain,
+// so it is (a) visible to the person in their own timeline, (b) append-only and
+// tamper-evident like everything else, and (c) impossible to remove afterwards
+// without breaking a chain the person and the public can verify.
+//
+// `key_ref` names the credential that was used, never the credential itself: a
+// share code gets a short public reference (K-XXXX) at issue time, the operator
+// key gets a truncated fingerprint (OP-XXXX). It is safe to display, safe to
+// print in a court filing, and useless as a key.
+try { db.exec('ALTER TABLE consents ADD COLUMN key_ref TEXT'); } catch { /* exists */ }
+try { db.exec("ALTER TABLE access_log ADD COLUMN via TEXT NOT NULL DEFAULT 'consent'"); } catch { /* exists */ }
+try { db.exec('ALTER TABLE access_log ADD COLUMN key_ref TEXT'); } catch { /* exists */ }
+db.exec('CREATE INDEX IF NOT EXISTS idx_access ON access_log(anon_id, id)');
+// An access event carries its facts twice, on purpose.
+//
+// The authoritative copy is the sealed, committed note, which is what the hash
+// chain covers. These plaintext columns are the *readable* copy, and they exist
+// so that an access record outlives erasure: destroying the case key must destroy
+// what the person wrote, not the record of who read it. Accountability that
+// evaporates the moment someone exercises their right to erasure is exactly the
+// kind that gets exercised on the operator's terms.
+//
+// The copy cannot drift from the original without being caught: the commitment
+// is sha256(priv_salt + the private JSON), the salt survives erasure, and
+// `checkCommit` recomputes it from the revealed values. So an operator who edits
+// these columns to say a different key read the case produces an event whose
+// commitment no longer opens -- visibly, to the person and to their lawyer.
+try { db.exec('ALTER TABLE events ADD COLUMN acc_via TEXT'); } catch { /* exists */ }
+try { db.exec('ALTER TABLE events ADD COLUMN acc_key_ref TEXT'); } catch { /* exists */ }
+try { db.exec('ALTER TABLE events ADD COLUMN acc_action TEXT'); } catch { /* exists */ }
+// Older share codes predate key references. Derive one from the code hash so a
+// timeline entry can still name the key: truncated sha256 is not reversible to
+// the code, and the code itself is never shown to anyone but its holder.
+for (const c of db.prepare('SELECT code FROM consents WHERE key_ref IS NULL').all()) {
+  db.prepare('UPDATE consents SET key_ref=? WHERE code=?')
+    .run('K-' + crypto.createHash('sha256').update(c.code).digest('hex').slice(0, 4).toUpperCase(), c.code);
+}
 
 // guarded migrations
 try { db.exec('ALTER TABLE cases ADD COLUMN erased INTEGER DEFAULT 0'); } catch { /* exists */ }
@@ -258,6 +300,99 @@ if (!seeded) {
 
 export function sha256(s) { return crypto.createHash('sha256').update(s).digest('hex'); }
 
+// --- Who is reading? ---------------------------------------------------------
+//
+// Every request runs inside an access context. It says which credential is
+// currently opening private data, and it is the input to the access ledger
+// below. The default is deliberately the *worst* case: a code path that unseals
+// data without declaring a credential is recorded as an operator read, so the
+// failure mode of forgetting to set the context is an extra visible entry, not a
+// silent one.
+const accessCtx = new AsyncLocalStorage();
+const DEFAULT_CTX = { via: 'operator', key_ref: OPERATOR_KEY_REF, action: 'case' };
+
+export function withAccess(ctx, fn) {
+  return accessCtx.run({ ...DEFAULT_CTX, ...ctx }, fn);
+}
+// Handlers narrow the context as soon as they know who is asking (auth() ->
+// owner, consentAccess() -> that share code). Mutating the current store rather
+// than nesting a run() keeps this a one-liner inside existing functions.
+export function setAccess(patch) {
+  const s = accessCtx.getStore();
+  if (s) Object.assign(s, patch);
+  return s;
+}
+export function currentAccess() { return accessCtx.getStore() || DEFAULT_CTX; }
+
+// --- The access ledger -------------------------------------------------------
+//
+// The old privacy notice said: the operator *could* read your data, but does
+// not, and share-code reads are logged for you. Half of that was a promise and
+// the other half was a log line we could have deleted.
+//
+// Now every read of private data by anyone other than the case owner appends an
+// `access` event to that case's own hash chain. Consequences, in order of
+// importance:
+//   * the person sees it, in the timeline they already read, next to their
+//     check-ins - not in a settings screen nobody opens;
+//   * it cannot be removed afterwards without breaking the chain, and the chain
+//     is verifiable by the person, by their lawyer and by the public
+//     (GET /api/audit/<id>). Deleting the entry is detectable; so is inserting
+//     or reordering one;
+//   * it names the *key*, not the reader: 'K-3F9A' for a share code the person
+//     issued, 'OP-1B7C' for the operator's own key. A key reference is safe to
+//     display, print and cite, and useless for opening anything.
+//
+// What it cannot do: an operator with the database file and keys.json can read
+// ciphertext outside this process, and no log inside the process would see that.
+// That is stated plainly in the privacy notice instead of being papered over.
+// What this does buy is that every *product* path - the API, the admin story,
+// any future support tool that goes through this module - is on the record, and
+// a missing record is provable rather than deniable.
+//
+// Repeats collapse: the same key doing the same kind of read again inside this
+// window adds nothing. A lawyer clicking through eleven documents is one entry,
+// not eleven, because a timeline nobody can read is a transparency measure that
+// failed.
+const ACCESS_WINDOW_MS = Number(process.env.RS_ACCESS_WINDOW_MS ?? 15 * 60_000);
+
+// The machine form written into the chain. Fixed and parseable, translated on the
+// client (the stored text is never rewritten, like every other chain note).
+export const accessNote = (via, key_ref, action) =>
+  `access via=${via} key=${key_ref || '-'} action=${action}`;
+export const parseAccessNote = (note) => {
+  const m = /^access via=(\S+) key=(\S+) action=(\S+)$/.exec(note || '');
+  return m ? { via: m[1], key_ref: m[2] === '-' ? null : m[2], action: m[3] } : null;
+};
+
+function recordAccess(anonId) {
+  const ctx = currentAccess();
+  // The owner reading their own case is not third-party access, and logging it
+  // would bury the entries that matter under one per screen opened.
+  if (ctx.via === 'owner' || ctx.via === 'write') return;
+  const via = ctx.via, key_ref = ctx.key_ref || null, action = ctx.action || 'case';
+  const now = new Date();
+  // access_log is the plaintext index behind this window check and behind the
+  // "who opened my case" list, and it holds the key *reference*, never the share
+  // code itself: a table full of live credentials is a table worth stealing.
+  // It is also not the record of authority -- erasure deletes it -- which is why
+  // the record that counts is the chained event below.
+  const last = db.prepare(`SELECT ts FROM access_log
+    WHERE anon_id=? AND via=? AND IFNULL(key_ref,'')=IFNULL(?,'') AND action=?
+    ORDER BY id DESC LIMIT 1`).get(anonId, via, key_ref, action);
+  db.prepare('INSERT INTO access_log (anon_id, code, ts, action, via, key_ref) VALUES (?,?,?,?,?,?)')
+    .run(anonId, key_ref || '-', now.toISOString(), action, via, key_ref);
+  if (last && now - Date.parse(last.ts) < ACCESS_WINDOW_MS) return;
+  // The facts go into the sealed, committed half of the event, so the chain
+  // covers them, AND into three plaintext columns, so they survive erasure (see
+  // the migration note above). The 'write' context guards re-entry, because
+  // appending needs the case key.
+  withAccess({ via: 'write' }, () => appendEvent({
+    anon_id: anonId, kind: 'access', note: accessNote(via, key_ref, action),
+    acc: { via, key_ref, action },
+  }));
+}
+
 // --- Case keys ---------------------------------------------------------------
 // dekFor returns null once a case has been erased. Every caller has to handle
 // that: "the key is gone" is a normal, permanent state, not a failure.
@@ -270,7 +405,15 @@ export function createCaseKey(anonId) {
 }
 export function dekFor(anonId) {
   const r = keyRow.get(anonId);
-  return r ? unwrapDek(anonId, r.wrapped) : null;
+  if (!r) return null;
+  const dek = unwrapDek(anonId, r.wrapped);
+  // Unwrapping a case key is the single choke point through which every note,
+  // document byte and appointment title in this application passes. Putting the
+  // ledger here rather than in each handler means a new endpoint, a support
+  // script or a debug route cannot read a case *without* being recorded: there
+  // is no second way to the plaintext inside this process.
+  if (dek) recordAccess(anonId);
+  return dek;
 }
 // Cases that predate wrapped keys get one on first write, so they gain
 // shreddable erasure for everything they do from now on. An erased case never
@@ -311,6 +454,14 @@ export function sealPriv(dek, e, anonId, ts) {
 }
 
 export function appendEvent(e) {
+  // Writing is not reading. Appending needs the case key (to seal the private
+  // half), and without this every registration and every check-in would put an
+  // "someone opened your case" entry in the timeline of the person who was
+  // sitting there typing it.
+  return withAccess({ via: 'write' }, () => appendEventInner(e));
+}
+
+function appendEventInner(e) {
   const last = db.prepare('SELECT hash FROM events WHERE anon_id=? ORDER BY seq DESC LIMIT 1')
     .get(e.anon_id);
   const prev_hash = last ? last.hash : 'GENESIS';
@@ -332,12 +483,18 @@ export function appendEvent(e) {
   });
   const hash = sha256(prev_hash + payload);
   const info = db.prepare(`INSERT INTO events
-    (anon_id,ts,kind,status,center_id,priv,priv_salt,priv_commit,payload_v,cell_hash,doc_blob,prev_hash,hash)
-    VALUES (@anon_id,@ts,@kind,@status,@center_id,@priv,@priv_salt,@priv_commit,2,@cell_hash,@doc_blob,@prev_hash,@hash)`)
+    (anon_id,ts,kind,status,center_id,priv,priv_salt,priv_commit,payload_v,cell_hash,doc_blob,
+     acc_via,acc_key_ref,acc_action,prev_hash,hash)
+    VALUES (@anon_id,@ts,@kind,@status,@center_id,@priv,@priv_salt,@priv_commit,2,@cell_hash,@doc_blob,
+     @acc_via,@acc_key_ref,@acc_action,@prev_hash,@hash)`)
     .run({
       anon_id: e.anon_id, ts, kind: e.kind, status: e.status ?? null,
       center_id: e.center_id ?? null, priv, priv_salt, priv_commit,
-      cell_hash: e.cell_hash ?? null, doc_blob, prev_hash, hash,
+      cell_hash: e.cell_hash ?? null, doc_blob,
+      // Only set on 'access' events, and readable after erasure on purpose.
+      acc_via: e.acc?.via ?? null, acc_key_ref: e.acc?.key_ref ?? null,
+      acc_action: e.acc?.action ?? null,
+      prev_hash, hash,
     });
   // seq is returned so the client can point at the row it just created (the
   // check-in receipt highlights it in the timeline).
@@ -357,6 +514,15 @@ export function readPriv(row, dek) {
     };
   }
   const blank = { lat: null, lon: null, note: null, doc_name: null, doc_mime: null, doc_type: null };
+  // An access record is about the operator and the keyholders, not about the
+  // person, so erasure does not take it with it: the readable copy lives in
+  // plaintext columns and is reconstructed here in the exact form it was sealed
+  // and committed in. Anyone can still check that against priv_commit, so this
+  // fallback cannot be used to rewrite history -- only to keep it after erasure.
+  if (row.kind === 'access' && row.acc_via) {
+    return { ...blank, note: accessNote(row.acc_via, row.acc_key_ref, row.acc_action),
+      redacted: false };
+  }
   if (row.redacted) return { ...blank, redacted: true };
   if (!row.priv) return { ...blank, redacted: false };
   if (!dek) return { ...blank, redacted: true };   // key destroyed: erased

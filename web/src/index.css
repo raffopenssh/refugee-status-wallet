@@ -483,6 +483,94 @@ p.warn { color: var(--warn); font-size: 12.5px; line-height: 1.5; background: va
 /* A removed value is not the same as a value that was never there. */
 .tl-sub.redacted { color: var(--muted); font-style: italic; }
 
+/* --- access entries in the timeline --------------------------------------
+   "Someone else opened this" is a real event and belongs on the same spine as
+   the person's own record, but it is not their act, so it does not get their
+   card. One line, muted, no border, half the vertical weight: skimmable past
+   when it is routine, impossible to miss when it is not. */
+.tl-acc { padding-bottom: 8px; align-items: center; }
+.tl-acc .tl-dot {
+  width: 24px; height: 24px;
+  background: var(--surface); color: var(--muted);
+  box-shadow: 0 0 0 3px var(--surface), inset 0 0 0 1.5px var(--line);
+}
+.tl-acc .tl-dot svg { width: 12px; height: 12px; }
+.tl-acc::before { inset-inline-start: 11px; top: 24px; }
+.tl-accrow {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px;
+  font-size: 12.5px; color: var(--muted);
+  padding: 2px 0;
+}
+.tl-accwho { color: var(--fg-soft); font-weight: 550; }
+.tl-accts { font-variant-numeric: tabular-nums; margin-inline-start: auto; }
+/* An operator read is the unusual one, and the only one that earns a colour. */
+.tl-acc-op .tl-dot { color: var(--warn); box-shadow: 0 0 0 3px var(--surface), inset 0 0 0 1.5px #e7cfa8; }
+.tl-acc-op .tl-accwho { color: var(--warn); }
+/* Phones: the timestamp drops under the line instead of squeezing the words. */
+@media (max-width: 420px) {
+  .tl-accts { margin-inline-start: 0; flex-basis: 100%; }
+}
+
+/* A key reference is a name, not a secret: monospace so it can be read out and
+   compared character by character, quiet so it never looks like a warning. */
+.chip.keyref {
+  background: var(--surface); border: 1px solid var(--line);
+  color: var(--fg-soft); font-size: 11.5px; letter-spacing: 0.02em;
+  padding: 1px 7px;
+}
+
+/* --- "has anyone looked at my case?" on the home screen ------------------- */
+.accline {
+  width: 100%; margin-top: 12px;
+  display: flex; align-items: center; gap: 12px;
+  min-height: 52px; padding: 8px 12px;
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: var(--r-md); text-align: start; cursor: pointer;
+  transition: background 0.16s var(--ease), border-color 0.16s var(--ease);
+}
+.accline:hover { background: var(--surface); border-color: #dbe1ea; }
+.accline .acc-ic {
+  flex: none; width: 28px; height: 28px; border-radius: var(--r-full);
+  display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent-ink);
+}
+.accline .acc-ic svg { width: 14px; height: 14px; }
+.acc-txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.acc-t { font-size: 13.5px; font-weight: 600; line-height: 1.3; }
+.acc-s {
+  font-size: 12px; color: var(--muted); line-height: 1.35;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.keyinline { color: var(--fg-soft); }
+.acc-n {
+  flex: none; min-width: 22px; padding: 1px 6px; border-radius: var(--r-full);
+  background: var(--accent); color: #fff; font-size: 11.5px; font-weight: 650;
+  text-align: center; font-variant-numeric: tabular-nums;
+}
+/* Nothing has happened: the line stays, so its absence never has to be inferred,
+   but it recedes to the weight of a caption. */
+.accline.quiet { background: transparent; border-style: dashed; }
+.accline.quiet .acc-ic { background: var(--surface-2); color: var(--faint); }
+.accline.quiet .acc-t { font-weight: 550; color: var(--fg-soft); }
+.accline.op { border-color: #e7cfa8; background: var(--warn-soft); }
+.accline.op .acc-ic { background: #fbe7c8; color: var(--warn); }
+
+/* --- one key, one row ----------------------------------------------------- */
+.keylist { margin-top: 8px; }
+.keyrow {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 12px; margin-bottom: 8px;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md);
+}
+.keyrow-meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.keyrow-when { font-size: 12.5px; color: var(--fg-soft); overflow-wrap: anywhere; }
+.keyrow-use { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.keyrow.dead { opacity: 0.62; }
+.keyrow.op { border-color: #e7cfa8; background: var(--warn-soft); }
+.keyrow button.sm { flex: none; }
+.accfoot { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+
 .hist-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
 .hist-head h3 { margin: 0; }
 .hist-chain { font-size: 12.5px; margin: 0 0 12px; }
@@ -1119,7 +1207,9 @@ button.busy::after {
    markers — only the axis changes. */
 .tl-rail {
   display: flex; gap: 0; overflow-x: auto; overflow-y: hidden;
-  padding: 2px 2px 8px; margin-top: 12px;
+  /* The top padding is not decoration: overflow-y is hidden, and the halo on
+     today's marker sits 7px outside the dot. With 2px it was shaved off. */
+  padding: 9px 2px 8px; margin-top: 6px;
   scroll-snap-type: x proximity; scrollbar-width: none;
 }
 .tl-rail::-webkit-scrollbar { display: none; }
@@ -1141,6 +1231,20 @@ button.busy::after {
 }
 .tl-rail .tl-item:last-child .tl-card {
   background: var(--surface); border-color: color-mix(in srgb, var(--c, var(--accent)) 38%, var(--line));
+}
+
+/* On the horizontal rail an access entry is a narrow column: it must not take
+   the width of a real event, because the rail is a picture of the person's
+   journey and this is a footnote to it. */
+.tl-rail .tl-acc { min-width: 150px; max-width: 150px; align-items: stretch; }
+.tl-rail .tl-acc::before { inset-inline-start: 24px; top: 11px; }
+.tl-rail .tl-accrow { flex-direction: column; gap: 2px; font-size: 11.5px; line-height: 1.35; }
+.tl-rail .tl-accts { margin-inline-start: 0; }
+.tl-rail .tl-acc .tl-dot { margin-bottom: 12px; }
+/* The "today" halo is sized for the 32px dot; on the 24px access dot it has to
+   shrink with it, or it reaches outside the row and gets clipped. */
+.tl-rail .tl-acc:last-child .tl-dot {
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px color-mix(in srgb, var(--c, var(--accent)) 20%, transparent);
 }
 
 /* Each column arrives in turn, so the eye walks the route instead of meeting

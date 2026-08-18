@@ -476,6 +476,8 @@ tr.detail-row td { background: var(--surface-2); padding: 14px; }
 .tl-head b { letter-spacing: -0.01em; }
 .tl-ts { color: var(--muted); font-size: 12px; margin-top: 2px; font-variant-numeric: tabular-nums; }
 .tl-sub { color: var(--fg-soft); font-size: 12.5px; margin-top: 3px; overflow-wrap: anywhere; }
+/* A removed value is not the same as a value that was never there. */
+.tl-sub.redacted { color: var(--muted); font-style: italic; }
 
 .hist-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
 .hist-head h3 { margin: 0; }
@@ -567,6 +569,9 @@ footer { color: var(--faint); font-size: 12px; margin-top: 36px; line-height: 1.
 .legal h2 { font-size: 18px; margin-top: 0; }
 .legal h3 { font-size: 13px; margin: 20px 0 4px; color: var(--fg); text-transform: none; letter-spacing: 0; }
 .legal p { font-size: 14px; line-height: 1.6; color: var(--fg-soft); margin: 6px 0; }
+.legal ul { font-size: 14px; line-height: 1.6; color: var(--fg-soft); margin: 8px 0; padding-inline-start: 20px; }
+.legal li { margin: 6px 0; }
+.legal .mono { font-size: 13px; }
 
 .row { display: flex; gap: 12px; } .row > * { flex: 1; min-width: 0; }
 
@@ -693,6 +698,17 @@ footer { color: var(--faint); font-size: 12px; margin-top: 36px; line-height: 1.
   border-color: #f0d9a8;
   background: linear-gradient(180deg, #fffdf6 0%, var(--surface) 70%);
 }
+/* Erasure is not a success to celebrate in accent green: it is a deliberate,
+   irreversible act. Neutral surface, muted mark, no dismiss button — the person
+   reads it and leaves the screen; nothing here needs acknowledging. */
+.receipt.erasure {
+  border-color: var(--line);
+  background: var(--surface);
+  padding-inline-end: 14px;
+}
+.receipt.erasure .rc-mark { color: var(--muted); }
+.receipt.erasure .rc-next { color: var(--fg); margin-bottom: 8px; }
+.receipt.erasure .rc-sub + .rc-sub { margin-top: 4px; }
 [dir="rtl"] .receipt { padding: 14px 14px 14px 40px; }
 @keyframes rc-in {
   from { opacity: 0; transform: translateY(-8px) scale(0.985); }

@@ -27,28 +27,78 @@ const MASTER = Buffer.from(K.master_key, 'hex');
 const SIGN_KEY = crypto.createPrivateKey(K.sign_private_pem);
 export const SIGN_PUB_RAW = K.sign_public_raw;
 
-// Per-case subkey: HKDF(master, anon_id). A leaked subkey exposes one case only.
-function caseKey(anonId) {
+// --- Key hierarchy ------------------------------------------------------------
+//
+//   master key (keys.json, never in the DB)
+//     |- KEK        wraps per-case data-encryption keys
+//     `- legacy per-case subkey (HKDF), for blobs written before wrapped keys
+//
+// Every case has a random 32-byte DEK, stored only wrapped by the KEK in
+// `case_keys` (see db.js). All personal data a person types or measures — GPS,
+// notes, document names and bytes, appointment titles — is sealed with that DEK
+// and with nothing else. Erasure destroys the wrapped DEK, which makes the
+// remaining ciphertext unreadable to us, to a stolen backup, and to anyone who
+// later shows up with a court order: there is no second copy of the key. That is
+// the difference between blanking a column in the live database and erasure.
+const KEK = Buffer.from(crypto.hkdfSync('sha256', MASTER, Buffer.alloc(0), 'rs-kek:v1', 32));
+
+// Legacy per-case subkey: HKDF(master, anon_id). Deterministic, therefore *not*
+// shreddable — which is exactly why it was replaced. Kept for reading 'RSE1'
+// blobs written before the migration.
+function legacyKey(anonId) {
   return Buffer.from(crypto.hkdfSync('sha256', MASTER, Buffer.alloc(0), `rs-doc:${anonId}`, 32));
 }
 
-// AES-256-GCM, format: 'RSE1' | iv(12) | tag(16) | ciphertext.
-// Encryption at rest: protects the SQLite file and its backups from exfiltration.
-// (Not end-to-end: consent-code downloads and token rotation require the server
-// to decrypt; see AGENTS.md.)
-const MAGIC = Buffer.from('RSE1');
-export function encryptDoc(anonId, plain) {
+export function newDek() { return crypto.randomBytes(32); }
+
+// A wrapped DEK is bound to its case id (AAD), so a wrapped key lifted from one
+// row cannot be pasted into another case's row to read that case.
+export function wrapDek(anonId, dek) {
   const iv = crypto.randomBytes(12);
-  const c = crypto.createCipheriv('aes-256-gcm', caseKey(anonId), iv);
-  const ct = Buffer.concat([c.update(plain), c.final()]);
-  return Buffer.concat([MAGIC, iv, c.getAuthTag(), ct]);
+  const c = crypto.createCipheriv('aes-256-gcm', KEK, iv);
+  c.setAAD(Buffer.from(`case:${anonId}`));
+  const ct = Buffer.concat([c.update(dek), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), ct]);
 }
-export function decryptDoc(anonId, blob) {
-  if (!blob || blob.length < 32 || !blob.subarray(0, 4).equals(MAGIC)) return blob; // legacy plaintext rows
-  const iv = blob.subarray(4, 16), tag = blob.subarray(16, 32), ct = blob.subarray(32);
-  const d = crypto.createDecipheriv('aes-256-gcm', caseKey(anonId), iv);
-  d.setAuthTag(tag);
-  return Buffer.concat([d.update(ct), d.final()]);
+export function unwrapDek(anonId, wrapped) {
+  if (!wrapped || wrapped.length !== 60) return null;
+  const d = crypto.createDecipheriv('aes-256-gcm', KEK, wrapped.subarray(0, 12));
+  d.setAAD(Buffer.from(`case:${anonId}`));
+  d.setAuthTag(wrapped.subarray(12, 28));
+  try { return Buffer.concat([d.update(wrapped.subarray(28)), d.final()]); }
+  catch { return null; }
+}
+
+// AES-256-GCM, format: magic | iv(12) | tag(16) | ciphertext.
+// 'RSE2' = sealed with the case's wrapped DEK (shreddable).
+// 'RSE1' = legacy, sealed with the deterministic subkey (read-only path).
+// Not end-to-end: consent-code downloads require the server to decrypt while
+// the case is alive; see AGENTS.md.
+const MAGIC2 = Buffer.from('RSE2');
+const MAGIC1 = Buffer.from('RSE1');
+
+export function seal(key, plain, aad) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', key, iv);
+  if (aad) c.setAAD(Buffer.from(aad));
+  const ct = Buffer.concat([c.update(plain), c.final()]);
+  return Buffer.concat([MAGIC2, iv, c.getAuthTag(), ct]);
+}
+
+// Returns null when the data cannot be opened — the normal state after erasure.
+// Callers must treat null as "gone", never as an error to retry.
+export function open(key, blob, aad, anonId) {
+  if (!blob || blob.length < 32) return blob || null;
+  const magic = blob.subarray(0, 4);
+  let k = key;
+  if (magic.equals(MAGIC1)) k = anonId ? legacyKey(anonId) : null;
+  else if (!magic.equals(MAGIC2)) return blob; // pre-encryption plaintext row
+  if (!k) return null;
+  const d = crypto.createDecipheriv('aes-256-gcm', k, blob.subarray(4, 16));
+  if (aad && magic.equals(MAGIC2)) d.setAAD(Buffer.from(aad));
+  d.setAuthTag(blob.subarray(16, 32));
+  try { return Buffer.concat([d.update(blob.subarray(32)), d.final()]); }
+  catch { return null; }
 }
 
 // Offline proof: compact signed snapshot the refugee can show as a QR code.

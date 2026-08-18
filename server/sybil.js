@@ -35,6 +35,16 @@ export function ipHash(ip) {
   return sha256(pepperFor(day) + '|' + String(ip || ''));
 }
 
+// Peppered location cell for the clone scan. Rounding to 3 decimals (~110 m)
+// happens BEFORE hashing, and the daily pepper means the value only supports
+// "same cell, same day as this other check-in" — never "where is this person".
+// It expires with the pepper, so the scan is short-sighted by construction.
+export function cellHash(lat, lon, ts = new Date().toISOString()) {
+  if (lat == null || lon == null || isNaN(lat) || isNaN(lon)) return null;
+  const day = ts.slice(0, 10);
+  return sha256(pepperFor(day) + '|c|' + Number(lat).toFixed(3) + ',' + Number(lon).toFixed(3));
+}
+
 // Called hourly: forget peppers and hashes older than a week.
 export function forgetOldSignals() {
   const cutoff = new Date(Date.now() - 7 * DAY).toISOString();
@@ -42,6 +52,8 @@ export function forgetOldSignals() {
   db.prepare('UPDATE cases SET ip_hash=NULL WHERE ip_hash IS NOT NULL AND created_at < ?').run(cutoff);
   db.prepare('DELETE FROM device_anchors WHERE ts < ?')
     .run(new Date(Date.now() - ANCHOR_DAYS * DAY).toISOString());
+  // The location cells are a signal, not a record: they die with their pepper.
+  db.prepare('UPDATE events SET cell_hash=NULL WHERE cell_hash IS NOT NULL AND ts < ?').run(cutoff);
 }
 
 // --- device anchor ----------------------------------------------------------
@@ -280,14 +292,16 @@ export function scanSybil({ apply = true } = {}) {
   //     within the same 10-minute window from the same network. Real people in
   //     one centre do this occasionally; doing it for many young cases at once
   //     is the signature of one device driving them all.
+  //     The scan reads cell_hash, never coordinates: it can tell two check-ins
+  //     apart or together, and that is all it is allowed to do.
   const evs = db.prepare(`
-    SELECT e.anon_id, e.ts, e.lat, e.lon FROM events e JOIN cases c ON c.anon_id=e.anon_id
-    WHERE e.kind='checkin' AND e.lat IS NOT NULL AND e.ts > ? AND c.origin != 'invite'`).all(since);
+    SELECT e.anon_id, e.ts, e.cell_hash FROM events e JOIN cases c ON c.anon_id=e.anon_id
+    WHERE e.kind='checkin' AND e.cell_hash IS NOT NULL AND e.ts > ? AND c.origin != 'invite'`).all(since);
   const ipOf = new Map(cases.map(c => [c.anon_id, c.ip_hash]));
   const actOf = new Map(cases.map(c => [c.anon_id, c.act_days]));
   const cells = new Map();
   for (const e of evs) {
-    const k = `${e.lat.toFixed(3)},${e.lon.toFixed(3)}|${Math.floor(Date.parse(e.ts) / 600_000)}|${ipOf.get(e.anon_id) || '?'}`;
+    const k = `${e.cell_hash}|${Math.floor(Date.parse(e.ts) / 600_000)}|${ipOf.get(e.anon_id) || '?'}`;
     if (!cells.has(k)) cells.set(k, new Set());
     cells.get(k).add(e.anon_id);
   }

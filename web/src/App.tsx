@@ -248,6 +248,10 @@ function Timeline({ events, t, newSeq, onDoc, rail }: {
               )}
               {e.note && <div className="tl-sub">{eventNote(e)}</div>}
               {e.lat != null && <div className="tl-sub mono">{e.lat.toFixed(4)}, {e.lon.toFixed(4)}</div>}
+              {/* An erased event says so. The alternative — a check-in that
+                  silently shows no place and no note — reads as broken data;
+                  this reads as a right that was exercised. */}
+              {e.redacted && <div className="tl-sub redacted">{t.evRedacted}</div>}
             </div>
           </div>
         );
@@ -300,6 +304,42 @@ function Receipt({ t, entry, queued, onClose }: {
           <div className="rc-next">{queued ? t.rcQueuedHint : t.rcNext}</div>}
       </div>
       <button className="rc-x ghost sm" onClick={onClose} aria-label={t.hide}><CloseIcon /></button>
+    </div>
+  );
+}
+
+// What was destroyed, and the fact that it cannot come back. Deliberately not a
+// green success banner: erasure is not a purchase confirmation. It states the
+// mechanism (the key is gone, so backups are dead too) because that is the part
+// people are actually asking about when they ask "is it really deleted?", and it
+// names the public receipt so the claim can be checked by someone else later.
+function EraseReceipt({ t, d, anonId }: {
+  t: Record<string, string>;
+  d: { ts: string; docs_destroyed: number; appts_destroyed: number; codes_revoked: number; events_sealed: number };
+  anonId: string;
+}) {
+  return (
+    <div className="receipt erasure" role="status" aria-live="polite">
+      <span className="rc-mark" aria-hidden="true">
+        <svg viewBox="0 0 44 44" width="44" height="44" fill="none"
+          stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round">
+          <circle className="rc-ring" cx="22" cy="22" r="19" />
+          <path className="rc-tick" d="M14 17.5h16M18.5 17.5V14h7v3.5M16.4 17.5L17.6 31h8.8l1.2-13.5" />
+        </svg>
+      </span>
+      <div className="rc-body">
+        <div className="rc-title">{t.erTitle}</div>
+        <div className="rc-facts">
+          <span className="chip">{t.erEvents}: {d.events_sealed}</span>
+          <span className="chip">{t.erDocs}: {d.docs_destroyed}</span>
+          <span className="chip">{t.erAppts}: {d.appts_destroyed}</span>
+          <span className="chip">{t.erCodes}: {d.codes_revoked}</span>
+        </div>
+        <div className="rc-sub">{fmtT(d.ts)}</div>
+        <div className="rc-next">{t.erKey}</div>
+        <div className="rc-sub">{t.erKept}</div>
+        <div className="rc-sub mono">/api/erasure/{anonId}</div>
+      </div>
     </div>
   );
 }
@@ -1617,6 +1657,11 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
   const [receipt, setReceipt] = useState<null | {
     status: string; center?: string | null; ts: string; gps: boolean; queued: boolean;
   }>(null);
+  // The Art. 17 receipt, once a case has been erased in this session.
+  const [erased, setErased] = useState<null | {
+    ts: string; docs_destroyed: number; appts_destroyed: number;
+    codes_revoked: number; events_sealed: number;
+  }>(null);
   const [newSeq, setNewSeq] = useState<number | undefined>(undefined);
   const histRef = useRef<HTMLDivElement>(null);
 
@@ -1759,8 +1804,14 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
   const erase = async () => {
     if (!confirm(t.eraseConfirm)) return;
     const r = await fetch('/api/erase', { method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId }) });
-    setMsg(r.ok ? t.erased : errMsg(t, await r.json()));
-    if (r.ok) { setHist([]); setShare(''); setCodes([]); }
+    if (!r.ok) return setMsg(errMsg(t, await r.json()));
+    // The receipt is the point of the whole mechanism: "deleted" is a claim,
+    // "the key is destroyed and here is what went with it" is an answer. People
+    // erasing a case are often doing it because they are afraid of something
+    // concrete, and they deserve to see that it took effect.
+    setErased(await r.json());
+    setMsg('');
+    setHist([]); setShare(''); setCodes([]);
   };
 
   const now = Date.now();
@@ -2049,6 +2100,7 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
       <div className="btnrow hist-erase">
         <button className="sm ghost danger-text" onClick={erase} disabled={!ready}>{t.eraseBtn}</button>
       </div>
+      {erased && <EraseReceipt t={t} d={erased} anonId={anonId} />}
     </div>
   );
 }

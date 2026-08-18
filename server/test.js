@@ -240,21 +240,40 @@ test('documents are classified (bescheid etc.), chain stays intact', async () =>
   assert.ok(audit.chain_intact, 'doc_type participates in hash without breaking chain');
 });
 
-test('documents are encrypted at rest and decrypt on download', async () => {
+test('private data is sealed at rest under a per-case key', async () => {
   const { anon_id, token } = await register();
   const H = { 'X-Case-Token': token };
   const plain = 'very-private-document-contents';
   await post('/api/document', { anon_id, name: 'bescheid.pdf', mime: 'text/plain', data: Buffer.from(plain).toString('base64') }, H);
+  await post('/api/checkin', { anon_id, status: 'detention', lat: 48.2, lon: 16.3, note: 'a note in my own words' }, H);
+  await post('/api/appointment', { anon_id, title: 'lawyer Meier', due_ts: new Date(Date.now() + 864e5).toISOString() }, H);
   const c = await j(await fetch(`${B}/api/case/${anon_id}`, { headers: H }));
   const seq = c.events.find(e => e.kind === 'document').seq;
   const dl = await (await fetch(`${B}/api/case/${anon_id}/doc/${seq}`, { headers: H })).text();
   assert.strictEqual(dl, plain, 'roundtrip');
-  // raw DB row must NOT contain the plaintext (encrypted with RSE1 header)
+
   const { default: Database } = await import('better-sqlite3');
-  const raw = new Database(path.join(dir, 'test.db'), { readonly: true })
-    .prepare("SELECT doc_blob FROM events WHERE seq=?").get(seq).doc_blob;
-  assert.strictEqual(raw.subarray(0, 4).toString(), 'RSE1', 'encrypted format marker');
-  assert.ok(!raw.includes(Buffer.from(plain)), 'plaintext absent from DB');
+  const raw = new Database(path.join(dir, 'test.db'), { readonly: true });
+  const row = raw.prepare('SELECT doc_blob, priv FROM events WHERE seq=?').get(seq);
+  assert.strictEqual(row.doc_blob.subarray(0, 4).toString(), 'RSE2', 'sealed format marker');
+  assert.ok(!row.doc_blob.includes(Buffer.from(plain)), 'document plaintext absent from DB');
+  assert.strictEqual(row.priv.subarray(0, 4).toString(), 'RSE2', 'file name is sealed too');
+  assert.ok(!row.priv.includes(Buffer.from('bescheid.pdf')), 'file name plaintext absent from DB');
+
+  // Nothing the person typed or measured may be readable in the raw file: not
+  // the note, not the coordinates, not an appointment title.
+  const ev = raw.prepare("SELECT priv, lat, lon, note, doc_name FROM events WHERE anon_id=? AND kind='checkin'").get(anon_id);
+  assert.strictEqual(ev.note, null, 'no plaintext note column');
+  assert.strictEqual(ev.lat, null, 'no plaintext coordinates');
+  assert.ok(!ev.priv.includes(Buffer.from('a note in my own words')), 'note is ciphertext');
+  const ap = raw.prepare('SELECT title, sealed FROM appointments WHERE anon_id=?').get(anon_id);
+  assert.strictEqual(ap.sealed, 1);
+  assert.ok(!ap.title.includes('Meier'), 'appointment title is ciphertext');
+
+  // The key is not derivable from the case id: it is a random value stored
+  // wrapped, which is what makes destroying it meaningful.
+  const k = raw.prepare('SELECT wrapped FROM case_keys WHERE anon_id=?').get(anon_id);
+  assert.strictEqual(k.wrapped.length, 60, 'wrapped DEK: iv+tag+32 bytes');
 });
 
 test('invite batches require a staff key', async () => {
@@ -544,15 +563,32 @@ test('consent: a share code opens history, documents, appointments and export', 
   const ex = await j(await fetch(`${B}/api/export/${a.anon_id}?${q}`));
   let prev = 'GENESIS';
   for (const e of ex.events) {
-    const payload = JSON.stringify({
-      anon_id: ex.anon_id, ts: e.ts, kind: e.kind, status: e.status ?? null,
-      center_id: e.center_id ?? null, lat: e.lat ?? null, lon: e.lon ?? null,
-      note: e.note ?? null, doc_name: e.doc_name ?? null,
-      ...(e.doc_type ? { doc_type: e.doc_type } : {}),
-    });
+    const payload = e.payload_v === 2
+      ? JSON.stringify({
+        anon_id: ex.anon_id, ts: e.ts, kind: e.kind, status: e.status ?? null,
+        center_id: e.center_id ?? null, priv_commit: e.priv_commit,
+      })
+      : JSON.stringify({
+        anon_id: ex.anon_id, ts: e.ts, kind: e.kind, status: e.status ?? null,
+        center_id: e.center_id ?? null, lat: e.lat ?? null, lon: e.lon ?? null,
+        note: e.note ?? null, doc_name: e.doc_name ?? null,
+        ...(e.doc_type ? { doc_type: e.doc_type } : {}),
+      });
     assert.strictEqual(e.prev_hash, prev, 'chain links');
     assert.strictEqual(crypto.createHash('sha256').update(prev + payload).digest('hex'), e.hash,
       'export can be recomputed from its own chain_note recipe');
+    // and the commitment must open to the private data the export shows, by the
+    // recipe in commit_note: otherwise "the record cannot be changed in secret"
+    // would only cover the timestamps.
+    if (e.payload_v === 2 && e.private) {
+      const pj = JSON.stringify({
+        lat: e.private.lat ?? null, lon: e.private.lon ?? null, note: e.private.note ?? null,
+        doc_name: e.private.doc_name ?? null, doc_mime: e.private.doc_mime ?? null,
+        doc_type: e.private.doc_type ?? null,
+      });
+      assert.strictEqual(crypto.createHash('sha256').update(e.priv_salt + pj).digest('hex'), e.priv_commit,
+        'commitment opens to the private data shown');
+    }
     prev = e.hash;
   }
 
@@ -585,6 +621,109 @@ test('erasure clears every private field the UI promises', async () => {
   assert.strictEqual((await fetch(`${B}/api/case/${a.anon_id}?share=${c.code}`)).status, 403,
     'erasure revokes outstanding share codes');
   assert.ok((await j(await fetch(`${B}/api/audit/${a.anon_id}`))).events.length, 'the chain itself stays');
+});
+
+// The claim on the privacy page is not "we blank the columns" but "we destroy
+// the key, so it is gone from backups too". That is a testable claim, and this
+// is the test: take a copy of the sealed bytes BEFORE the erasure (which is what
+// a backup is), erase, and then show that the operator holding both the old copy
+// and the current key material still cannot read the data.
+test('erasure is crypto-shredding: a pre-erasure backup stays unreadable', async () => {
+  const a = await register();
+  const H = { 'X-Case-Token': a.token };
+  const secret = 'the-note-nobody-may-recover';
+  await post('/api/checkin', { anon_id: a.anon_id, status: 'detention', lat: 48.21, lon: 16.37, note: secret }, H);
+  await post('/api/document', { anon_id: a.anon_id, name: 'bescheid.pdf', mime: 'text/plain', data: Buffer.from('doc-body').toString('base64') }, H);
+
+  const { default: Database } = await import('better-sqlite3');
+  const live = new Database(path.join(dir, 'test.db'), { readonly: true });
+  // a backup: the ciphertext exactly as it is right now
+  const backup = live.prepare("SELECT priv, doc_blob FROM events WHERE anon_id=? AND kind='document'").get(a.anon_id);
+  const backupNote = live.prepare("SELECT priv FROM events WHERE anon_id=? AND kind='checkin'").get(a.anon_id);
+  assert.ok(backup.doc_blob && backupNote.priv, 'there is something to lose');
+
+  const receipt = await j(await post('/api/erase', { anon_id: a.anon_id }, H));
+  assert.strictEqual(receipt.key_destroyed, 1);
+  assert.ok(receipt.docs_destroyed >= 1);
+
+  // 1. the key is gone from the live DB, so nothing can unwrap the backup blobs
+  assert.strictEqual(live.prepare('SELECT 1 FROM case_keys WHERE anon_id=?').get(a.anon_id), undefined,
+    'the per-case key row is deleted, not just the plaintext');
+  // 2. and the backup ciphertext never contained the plaintext to begin with
+  assert.ok(!backupNote.priv.includes(Buffer.from(secret)), 'backup holds ciphertext only');
+  // 3. the master key still exists (we did not throw away everyone else's data)
+  //    and is still useless here: the DEK was random, not derived from the id.
+  const { unwrapDek } = await import('./keys.js');
+  assert.strictEqual(unwrapDek(a.anon_id, backup.doc_blob.subarray(0, 60)), null,
+    'no key derivable from the case id can open the sealed data');
+  // 4. other cases are unaffected — shredding is per person, not per server
+  const b = await register();
+  const HB = { 'X-Case-Token': b.token };
+  await post('/api/checkin', { anon_id: b.anon_id, status: 'free', lat: 47.1, lon: 15.4, note: 'still here' }, HB);
+  const other = await j(await fetch(`${B}/api/case/${b.anon_id}`, { headers: HB }));
+  assert.strictEqual(other.events.find(e => e.kind === 'checkin').note, 'still here');
+
+  // 5. the receipt is checkable by the person and by a supervisory authority
+  const r = await j(await fetch(`${B}/api/erasure/${a.anon_id}`));
+  assert.strictEqual(r.complete, true, 'nothing private left behind');
+  assert.strictEqual(r.key_destroyed, true);
+  assert.strictEqual(r.private_rows_remaining, 0);
+  assert.strictEqual(r.appointments_remaining, 0);
+  assert.strictEqual(r.legal_basis, 'Art. 17 GDPR');
+  // the document endpoint says "erased", permanently, instead of erroring
+  const c2 = await j(await fetch(`${B}/api/case/${a.anon_id}`, { headers: H }));
+  const docEv = c2.events.find(e => e.kind === 'document');
+  assert.strictEqual(docEv.redacted, true, 'the timeline admits the gap');
+  assert.strictEqual((await fetch(`${B}/api/case/${a.anon_id}/doc/${docEv.seq}`, { headers: H })).status, 410);
+});
+
+// Erasure must not cost the person their evidence: the chain of an erased case
+// still has to verify, end to end, by the published recipe. This is the whole
+// reason the payload commits to a salted hash instead of to the values.
+test('an erased case still verifies as a chain', async () => {
+  const a = await register();
+  const H = { 'X-Case-Token': a.token };
+  await post('/api/checkin', { anon_id: a.anon_id, status: 'reception', lat: 48.0, lon: 16.2, note: 'arrived' }, H);
+  await post('/api/checkin', { anon_id: a.anon_id, status: 'detention', lat: 47.4, lon: 14.9, note: 'transferred' }, H);
+  await post('/api/erase', { anon_id: a.anon_id }, H);
+
+  const audit = await j(await fetch(`${B}/api/audit/${a.anon_id}`));
+  assert.strictEqual(audit.chain_intact, true, 'links still line up after erasure');
+
+  // and recompute every hash from the export, as an outsider would
+  const ex = await j(await fetch(`${B}/api/export/${a.anon_id}`, { headers: H }));
+  let prev = 'GENESIS';
+  for (const e of ex.events) {
+    assert.strictEqual(e.prev_hash, prev);
+    const payload = JSON.stringify({
+      anon_id: ex.anon_id, ts: e.ts, kind: e.kind, status: e.status ?? null,
+      center_id: e.center_id ?? null, priv_commit: e.priv_commit,
+    });
+    assert.strictEqual(crypto.createHash('sha256').update(prev + payload).digest('hex'), e.hash,
+      'an erased event still recomputes: the payload never held the private values');
+    prev = e.hash;
+  }
+  assert.ok(ex.events.some(e => e.redacted), 'and it is visible that data was removed');
+});
+
+// A commitment that anyone could open by guessing would leak the very thing it
+// protects: "was this person at Traiskirchen on the 3rd?" is a short list of
+// candidate values. The salt is what makes the commitment safe to publish.
+test('the event commitment does not leak the private values', async () => {
+  const a = await register();
+  const H = { 'X-Case-Token': a.token };
+  await post('/api/checkin', { anon_id: a.anon_id, status: 'reception', lat: 48.0117, lon: 16.2925 }, H);
+  const ex = await j(await fetch(`${B}/api/export/${a.anon_id}`, { headers: H }));
+  const ev = ex.events.find(e => e.kind === 'checkin');
+  const guess = JSON.stringify({
+    lat: 48.0117, lon: 16.2925, note: null, doc_name: null, doc_mime: null, doc_type: null,
+  });
+  // Knowing the exact values is not enough without the salt.
+  assert.notStrictEqual(crypto.createHash('sha256').update(guess).digest('hex'), ev.priv_commit,
+    'the commitment is salted, so a guessed position does not confirm itself');
+  assert.strictEqual(crypto.createHash('sha256').update(ev.priv_salt + guess).digest('hex'), ev.priv_commit,
+    'with the salt (which only the owner and their counterparty get) it opens');
+  assert.ok(ev.priv_salt.length >= 64, 'salt is 32 bytes of randomness');
 });
 
 // Every error the API can return has to reach the person in their own

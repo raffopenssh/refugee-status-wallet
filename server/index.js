@@ -3,10 +3,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import db, { sha256, appendEvent } from './db.js';
-import { encryptDoc, decryptDoc, signProof, SIGN_PUB_RAW } from './keys.js';
+import db, { sha256, appendEvent, createCaseKey, dekFor, readPriv, sealPriv, seal, open } from './db.js';
+import { signProof, SIGN_PUB_RAW } from './keys.js';
 import * as family from './family.js';
-import { ipHash, forgetOldSignals, issueChallenge, checkPow, noteAnchor, trustMap, trustOf, scanSybil, COUNTED } from './sybil.js';
+import { ipHash, cellHash, forgetOldSignals, issueChallenge, checkPow, noteAnchor, trustMap, trustOf, scanSybil, COUNTED } from './sybil.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -52,22 +52,62 @@ function ensureBootstrapStaffKey() {
 }
 ensureBootstrapStaffKey();
 
-// --- One-time migration: encrypt legacy plaintext document blobs ---
-// The hash chain covers doc_name/doc_type but NOT doc_blob, so updating the
-// blob in place does not break tamper evidence. Idempotent: encrypted blobs
-// start with the 'RSE1' magic and are skipped.
-function encryptLegacyBlobs() {
-  const rows = db.prepare("SELECT seq, anon_id, doc_blob FROM events WHERE kind='document' AND doc_blob IS NOT NULL").all();
+// --- One-time migration: pull legacy document blobs under the case DEK -------
+// Old rows were either plaintext or 'RSE1' (a deterministic per-case subkey,
+// which could never be shredded because it can always be re-derived from the
+// master key). Re-sealing them as 'RSE2' under the case's wrapped DEK is what
+// brings documents uploaded before this change into the erasure guarantee.
+// The hash chain covers doc_name, never doc_blob, so rewriting the blob does
+// not touch tamper evidence. Idempotent.
+function migrateLegacyBlobs() {
+  const rows = db.prepare(
+    "SELECT seq, anon_id, ts, doc_blob FROM events WHERE kind='document' AND doc_blob IS NOT NULL").all();
   let n = 0;
   const upd = db.prepare('UPDATE events SET doc_blob=? WHERE seq=?');
   for (const r of rows) {
-    if (r.doc_blob.length >= 4 && r.doc_blob.subarray(0, 4).toString() === 'RSE1') continue;
-    upd.run(encryptDoc(r.anon_id, r.doc_blob), r.seq);
+    if (r.doc_blob.length >= 4 && r.doc_blob.subarray(0, 4).toString() === 'RSE2') continue;
+    const dek = dekFor(r.anon_id) || createCaseKey(r.anon_id);
+    const plain = open(dek, r.doc_blob, null, r.anon_id); // handles RSE1 + plaintext
+    if (!plain) continue;                                 // already erased: leave it dead
+    upd.run(seal(dek, plain, `${r.anon_id}|${r.ts}|doc`), r.seq);
     n++;
   }
-  if (n) console.log(`encrypted ${n} legacy document blob(s)`);
+  if (n) console.log(`re-sealed ${n} legacy document blob(s) under per-case keys`);
 }
-encryptLegacyBlobs();
+migrateLegacyBlobs();
+
+// --- One-time migration: seal legacy plaintext GPS and notes ------------------
+// Rows written before sealed events kept lat/lon/note/doc_name in plain columns.
+// The privacy notice says private content is encrypted at rest and that erasure
+// destroys a key rather than blanking a field; for those rows neither was true,
+// so the claim had to be made true rather than qualified with "except older
+// entries".
+//
+// The private values move into `priv` under the case DEK and the columns are
+// cleared. The row KEEPS payload_v = 1: its hash was computed over the plaintext
+// values, so the v1 recipe stays its verification recipe and the chain is not
+// rewritten. The data itself is unchanged and still readable by the owner; only
+// where it lives changes. Idempotent.
+function sealLegacyPlaintext() {
+  const rows = db.prepare(`SELECT seq, anon_id, ts, lat, lon, note, doc_name, doc_mime, doc_type
+    FROM events WHERE priv IS NULL AND COALESCE(redacted,0)=0
+      AND (lat IS NOT NULL OR lon IS NOT NULL OR note IS NOT NULL OR doc_name IS NOT NULL)`).all();
+  if (!rows.length) return;
+  const upd = db.prepare(`UPDATE events SET priv=?, priv_salt=?, priv_commit=?,
+      lat=NULL, lon=NULL, note=NULL, doc_name=NULL, doc_mime=NULL, doc_type=NULL
+    WHERE seq=?`);
+  let n = 0;
+  db.transaction(() => {
+    for (const r of rows) {
+      const dek = dekFor(r.anon_id) || createCaseKey(r.anon_id);
+      const s = sealPriv(dek, r, r.anon_id, r.ts);
+      upd.run(s.priv, s.priv_salt, s.priv_commit, r.seq);
+      n++;
+    }
+  })();
+  console.log(`sealed ${n} legacy plaintext event field(s) under per-case keys`);
+}
+sealLegacyPlaintext();
 
 function staffAuth(req) {
   const k = req.headers['x-staff-key'] || req.query?.staff;
@@ -160,6 +200,7 @@ app.post('/api/register', (req, res) => {
   // Counted against the device, not stored beside the case: the next case from
   // this browser costs more, and nothing links the two.
   noteAnchor(anchorOf(req));
+  createCaseKey(anon_id);   // must exist before the first event is sealed
   appendEvent({ anon_id, kind: 'registered', status: 'unknown', note: null });
   res.json({ anon_id, token, pin, rejoin_key, created_at, trust: 'new' });
 });
@@ -239,6 +280,7 @@ app.post('/api/invite/claim', (req, res) => {
       .run(anon_id, sha256(token), created_at, req.body?.lang || 'en', hashPin(pin), kh, ipHash(req.ip));
   });
   tx();
+  createCaseKey(anon_id);
   appendEvent({ anon_id, kind: 'registered', status: 'unknown', note: 'via pre-printed invite' });
   res.json({ anon_id, token, pin, rejoin_key: key, created_at, trust: 'verified' });
 });
@@ -317,7 +359,12 @@ app.post('/api/checkin', (req, res) => {
   const anon_id = auth(req);
   if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const { status, center_id, lat, lon, note } = req.body;
-  const r = appendEvent({ anon_id, kind: 'checkin', status, center_id, lat, lon, note });
+  const r = appendEvent({
+    anon_id, kind: 'checkin', status, center_id, lat, lon, note,
+    // the only derivative of the position that outlives the sealed blob, and it
+    // is peppered, coarse and deleted after a week (see sybil.js)
+    cell_hash: cellHash(lat, lon),
+  });
   res.json({ ok: true, ...r });
 });
 
@@ -342,8 +389,8 @@ app.post('/api/document', (req, res) => {
   const blob = Buffer.from(data, 'base64');
   if (blob.length > 5 * 1024 * 1024) return res.status(413).json({ error: 'max 5MB', code: 'max_5mb' });
   const type = DOC_TYPES.includes(doc_type) ? doc_type : classifyDoc(name);
-  // encrypted at rest: AES-256-GCM with a per-case key (HKDF of server master key)
-  const r = appendEvent({ anon_id, kind: 'document', doc_name: name, doc_mime: mime, doc_blob: encryptDoc(anon_id, blob), doc_type: type });
+  // appendEvent seals the bytes and the file name under the case DEK
+  const r = appendEvent({ anon_id, kind: 'document', doc_name: name, doc_mime: mime, doc_blob: blob, doc_type: type });
   res.json({ ok: true, doc_type: type, ...r });
 });
 
@@ -580,11 +627,22 @@ app.get('/api/case/:anonId', (req, res) => {
     if (a) { anon_id = a; via = 'consent'; }
   }
   if (!anon_id) return res.status(403).json({ error: 'permission required (token or share code)', code: 'permission_required_token_or_share_code' });
-  const events = db.prepare(`
-    SELECT e.seq, e.ts, e.kind, e.status, e.lat, e.lon, e.note, e.doc_name, e.doc_type, e.prev_hash, e.hash,
+  const rows = db.prepare(`
+    SELECT e.seq, e.ts, e.kind, e.status, e.anon_id, e.payload_v, e.priv, e.priv_commit, e.redacted,
+           e.lat, e.lon, e.note, e.doc_name, e.doc_mime, e.doc_type, e.prev_hash, e.hash,
            ct.name AS center
     FROM events e LEFT JOIN centers ct ON ct.id=e.center_id
     WHERE e.anon_id=? ORDER BY e.seq`).all(anon_id);
+  const dek = dekFor(anon_id);
+  const events = rows.map(r => {
+    const p = readPriv(r, dek);
+    return {
+      seq: r.seq, ts: r.ts, kind: r.kind, status: r.status, center: r.center,
+      lat: p.lat, lon: p.lon, note: p.note, doc_name: p.doc_name, doc_type: p.doc_type,
+      // an erased event says so instead of quietly looking like an empty one
+      redacted: p.redacted, prev_hash: r.prev_hash, hash: r.hash,
+    };
+  });
   res.json({ anon_id, access: via, events });
 });
 
@@ -593,14 +651,17 @@ app.get('/api/case/:anonId/doc/:seq', (req, res) => {
   let anon_id = auth(req);
   if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'document');
   if (!anon_id) return res.status(403).json({ error: 'permission required', code: 'permission_required' });
-  const d = db.prepare('SELECT doc_name, doc_mime, doc_blob FROM events WHERE seq=? AND anon_id=? AND kind=\'document\'')
-    .get(req.params.seq, anon_id);
+  const d = db.prepare(`SELECT anon_id, ts, payload_v, priv, priv_commit, redacted, doc_name, doc_mime, doc_blob
+    FROM events WHERE seq=? AND anon_id=? AND kind='document'`).get(req.params.seq, anon_id);
   if (!d) return res.status(404).json({ error: 'not found', code: 'not_found' });
-  let blob;
-  try { blob = decryptDoc(anon_id, d.doc_blob); } // handles legacy plaintext rows too
-  catch { return res.status(500).json({ error: 'document cannot be decrypted (key mismatch)', code: 'document_cannot_be_decrypted_key_mismatch' }); }
-  res.setHeader('Content-Type', d.doc_mime || 'application/octet-stream');
-  res.setHeader('Content-Disposition', `attachment; filename="${d.doc_name}"`);
+  const dek = dekFor(anon_id);
+  const meta = readPriv(d, dek);
+  const blob = d.doc_blob ? open(dek, d.doc_blob, `${anon_id}|${d.ts}|doc`, anon_id) : null;
+  // After erasure the key is destroyed, so this is permanent and not an error to
+  // retry: say so plainly rather than returning a 500 that invites a bug report.
+  if (!blob) return res.status(410).json({ error: 'document was erased and cannot be recovered', code: 'document_erased' });
+  res.setHeader('Content-Type', meta.doc_mime || 'application/octet-stream');
+  res.setHeader('Content-Disposition', `attachment; filename="${meta.doc_name || 'document'}"`);
   res.send(blob);
 });
 
@@ -628,19 +689,56 @@ app.get('/api/export/:anonId', (req, res) => {
   let anon_id = auth(req);
   if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'export');
   if (!anon_id) return res.status(403).json({ error: 'permission required', code: 'permission_required' });
-  const events = db.prepare(`
-    SELECT e.seq, e.ts, e.kind, e.status, e.center_id, e.lat, e.lon, e.note, e.doc_name, e.doc_type, e.prev_hash, e.hash, ct.name AS center
+  const rows = db.prepare(`
+    SELECT e.seq, e.ts, e.kind, e.status, e.center_id, e.payload_v, e.anon_id,
+           e.priv, e.priv_salt, e.priv_commit, e.redacted,
+           e.lat, e.lon, e.note, e.doc_name, e.doc_mime, e.doc_type, e.prev_hash, e.hash, ct.name AS center
     FROM events e LEFT JOIN centers ct ON ct.id=e.center_id WHERE e.anon_id=? ORDER BY e.seq`).all(anon_id);
+  const dek = dekFor(anon_id);
+  const events = rows.map(r => {
+    const p = readPriv(r, dek);
+    const base = {
+      seq: r.seq, ts: r.ts, kind: r.kind, status: r.status, center_id: r.center_id,
+      center: r.center, payload_v: r.payload_v || 1,
+      prev_hash: r.prev_hash, hash: r.hash,
+    };
+    if ((r.payload_v || 1) < 2) {
+      return {
+        ...base, lat: p.lat, lon: p.lon, note: p.note, doc_name: p.doc_name, doc_type: p.doc_type,
+        redacted: p.redacted,
+      };
+    }
+    return {
+      ...base,
+      priv_commit: r.priv_commit,
+      // The opening of the commitment. Present while the case lives; after
+      // erasure the salt is still here but the values are gone forever, which is
+      // the point: the chain stays verifiable, the content does not come back.
+      priv_salt: r.priv_salt,
+      private: p.redacted ? null : {
+        lat: p.lat, lon: p.lon, note: p.note,
+        doc_name: p.doc_name, doc_mime: p.doc_mime, doc_type: p.doc_type,
+      },
+      redacted: p.redacted,
+    };
+  });
   const doc = {
-    format: 'refugeestatus.eu case export v1',
+    format: 'refugeestatus.eu case export v2',
     generated_at: new Date().toISOString(),
     anon_id, events,
     // An export that cannot be recomputed by the other side is just a printout.
-    // These two lines are the whole verification procedure, including the exact
-    // canonical payload: field order matters, doc_type is present only on
-    // document events created after it was introduced (older chains omit it).
-    chain_note: 'Verify each event: hash = sha256(prev_hash + payload), where payload = JSON.stringify({anon_id, ts, kind, status, center_id, lat, lon, note, doc_name[, doc_type]}) with exactly that key order, nulls kept, doc_type present only if non-null. The first prev_hash is the literal string GENESIS, and every later prev_hash must equal the previous event\'s hash. Independent check: GET /api/audit/' + anon_id,
-    chain_note_caveat: 'Fields erased under the right to erasure (lat, lon, note, doc_name) are blanked in the database, so events recorded before an erasure no longer recompute. The erasure itself is an event in the chain.',
+    // These lines are the whole verification procedure, for both payload
+    // versions, including the exact canonical strings: field order matters and
+    // nulls are kept.
+    chain_note: 'Verify each event: hash = sha256(prev_hash + payload). For payload_v 2, payload = JSON.stringify({anon_id, ts, kind, status, center_id, priv_commit}) in exactly that key order with nulls kept. For payload_v 1 (older events), payload = JSON.stringify({anon_id, ts, kind, status, center_id, lat, lon, note, doc_name[, doc_type]}), doc_type present only if non-null. The first prev_hash is the literal string GENESIS, and every later prev_hash must equal the previous event\'s hash. Independent check: GET /api/audit/' + anon_id,
+    commit_note: 'For payload_v 2, the private values are not in the payload; a salted commitment is. Check that the private data shown here is the data that was recorded: priv_commit = sha256(priv_salt + JSON.stringify({lat, lon, note, doc_name, doc_mime, doc_type})) in exactly that key order, nulls kept. This is what lets an erased event stay verifiable: the chain never contained the values, so deleting them breaks nothing, and nobody can substitute different values afterwards either.',
+    erasure_note: 'Events with "redacted": true were erased under Art. 17 GDPR. The per-case encryption key was destroyed, so the operator cannot restore them from any backup. Their hashes still recompute; only the content is gone.',
+    // Honesty about the one case that does NOT recompute. Old events (payload_v
+    // 1) hashed the private values directly, so once those values are erased
+    // their hash cannot be recomputed by anyone. We do not silently omit this:
+    // an opposing party who finds an unverifiable line must be able to read here
+    // why, rather than conclude the record was doctored.
+    legacy_note: 'For payload_v 1 events that are also "redacted": true, the hash cannot be recomputed, because that older format hashed the private values themselves and those values no longer exist. The prev_hash links still chain correctly, so insertion or reordering remains detectable. Events created in the current format (payload_v 2) recompute even after erasure.',
   };
   res.setHeader('Content-Disposition', `attachment; filename="${anon_id}-export.json"`);
   res.json(doc);
@@ -756,23 +854,112 @@ const LEGAL_AID = {
 };
 app.get('/api/legalaid', (req, res) => res.json(LEGAL_AID[req.query.country || 'AT'] || []));
 
-// --- GDPR erasure: owner wipes private data; tombstone kept for audit ---
+// --- Art. 17 GDPR erasure ----------------------------------------------------
+// Crypto-shredding, not column blanking. The old implementation set lat/note/
+// doc_blob to NULL in the live database, which is a promise it could not keep:
+// every nightly backup still held the plaintext, and the values had been fed
+// into the hash chain, so erasing them broke verification of the person's own
+// record. Now:
+//   1. the per-case DEK is deleted   -> GPS, notes, document bytes and file
+//      names become unreadable everywhere the ciphertext exists, including in
+//      backups and in any copy someone has already taken of the DB file;
+//   2. the ciphertext is overwritten with NULL as well, so a live server holds
+//      nothing at all (belt and braces: 1 alone already suffices);
+//   3. appointments (free-text titles) are deleted outright;
+//   4. share codes are revoked, family links cut;
+//   5. the chain still verifies, because payload_v 2 events only ever committed
+//      to a salted hash of the private half — see /api/export.
+// The case row itself stays as an anonymous tombstone: an id, timestamps and a
+// status, which is what the public statistics were built on and contains nothing
+// about a person. Art. 17(3)(b)/(d) and recital 26 cover keeping that.
 app.post('/api/erase', (req, res) => {
   const anon_id = auth(req);
   if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
+  const prior = db.prepare('SELECT ts FROM erasures WHERE anon_id=?').get(anon_id);
+  const ts = new Date().toISOString();
+  let receipt;
   const tx = db.transaction(() => {
-    db.prepare(`UPDATE events SET lat=NULL, lon=NULL, note=NULL, doc_name=NULL, doc_mime=NULL, doc_blob=NULL, doc_type=NULL WHERE anon_id=?`).run(anon_id);
-    // Appointment titles are free text people write themselves ("BFA interview",
-    // sometimes a lawyer's name). They are private data like a note, so an
-    // erasure that left them standing would be a half-truth.
+    const counts = db.prepare(`SELECT
+        COUNT(*) AS n,
+        SUM(CASE WHEN doc_blob IS NOT NULL THEN 1 ELSE 0 END) AS docs
+      FROM events WHERE anon_id=? AND (priv IS NOT NULL OR note IS NOT NULL OR lat IS NOT NULL OR doc_blob IS NOT NULL)`)
+      .get(anon_id);
+    const appts = db.prepare('SELECT COUNT(*) c FROM appointments WHERE anon_id=?').get(anon_id).c;
+    const codes = db.prepare('SELECT COUNT(*) c FROM consents WHERE anon_id=? AND revoked=0').get(anon_id).c;
+
+    // (1) destroy the key. This is the step that makes the rest true.
+    db.prepare('DELETE FROM case_keys WHERE anon_id=?').run(anon_id);
+    // (2) drop the ciphertext and any legacy plaintext columns. priv_salt and
+    //     priv_commit stay: they carry no content and keep the chain checkable.
+    db.prepare(`UPDATE events SET redacted=1
+      WHERE anon_id=? AND (priv IS NOT NULL OR doc_blob IS NOT NULL
+                           OR note IS NOT NULL OR lat IS NOT NULL OR doc_name IS NOT NULL)`).run(anon_id);
+    db.prepare(`UPDATE events SET priv=NULL, doc_blob=NULL, cell_hash=NULL,
+        lat=NULL, lon=NULL, note=NULL, doc_name=NULL, doc_mime=NULL, doc_type=NULL
+      WHERE anon_id=?`).run(anon_id);
+    // (3) appointment titles are prose the person typed ("BFA interview",
+    //     sometimes a lawyer's name): private data like a note.
     db.prepare('DELETE FROM appointments WHERE anon_id=?').run(anon_id);
+    // (4) nobody keeps reading, and nobody keeps seeing an erased case
     db.prepare('UPDATE consents SET revoked=1 WHERE anon_id=?').run(anon_id);
-    db.prepare('UPDATE cases SET erased=1 WHERE anon_id=?').run(anon_id);
-    // erasure also cuts the family link: nobody keeps seeing an erased case
     db.prepare('DELETE FROM household_members WHERE anon_id=? OR guardian_id=?').run(anon_id, anon_id);
+    // The access log records who read the case, keyed by share code, not by
+    // person; it is the person's own transparency record and it goes too.
+    db.prepare('DELETE FROM access_log WHERE anon_id=?').run(anon_id);
+    // Abuse signals about this case are not needed to keep a tombstone honest.
+    db.prepare('UPDATE cases SET erased=1, ip_hash=NULL WHERE anon_id=?').run(anon_id);
+
+    receipt = {
+      anon_id, ts,
+      events_sealed: counts.n || 0,
+      docs_destroyed: counts.docs || 0,
+      appts_destroyed: appts,
+      codes_revoked: codes,
+      key_destroyed: 1,
+    };
+    db.prepare(`INSERT OR REPLACE INTO erasures
+      (anon_id, ts, events_sealed, docs_destroyed, appts_destroyed, codes_revoked, key_destroyed)
+      VALUES (@anon_id,@ts,@events_sealed,@docs_destroyed,@appts_destroyed,@codes_revoked,@key_destroyed)`)
+      .run(receipt);
   });
   tx();
-  res.json({ ok: true, note: 'private data erased (gps, notes, documents, appointments); share codes revoked; anonymous tombstone retained for audit statistics' });
+  // The erasure is itself an event, so the record shows that something was
+  // removed and when — the alternative is a chain with a silent gap, which is
+  // worse for the person than an honest "redacted here".
+  if (!prior) appendEvent({ anon_id, kind: 'erased', note: null });
+  res.json({
+    ok: true,
+    ...receipt,
+    method: 'crypto-shredding: the per-case encryption key was destroyed',
+    note: 'GPS, notes, documents and appointments are unrecoverable, including from backups, because the key that could read them no longer exists. Share codes revoked, family links cut, access log deleted. The hash chain still verifies and an anonymous tombstone remains for the public statistics.',
+    verify: `/api/erasure/${anon_id}`,
+  });
+});
+
+// --- Erasure receipt: proof, for the person and for a supervisory authority ---
+// Public on purpose and safe to be: it contains counts and a timestamp, nothing
+// about anybody. A person who erased their case can show that it happened, and
+// anyone auditing us can confirm the key is really gone rather than taking the
+// word of a press release.
+app.get('/api/erasure/:anonId', (req, res) => {
+  const anon_id = req.params.anonId;
+  const r = db.prepare('SELECT * FROM erasures WHERE anon_id=?').get(anon_id);
+  if (!r) return res.status(404).json({ error: 'no erasure recorded for this id', code: 'no_erasure' });
+  const keyGone = !db.prepare('SELECT 1 FROM case_keys WHERE anon_id=?').get(anon_id);
+  const leftovers = db.prepare(`SELECT COUNT(*) c FROM events
+    WHERE anon_id=? AND (priv IS NOT NULL OR doc_blob IS NOT NULL OR note IS NOT NULL OR lat IS NOT NULL)`)
+    .get(anon_id).c;
+  const appts = db.prepare('SELECT COUNT(*) c FROM appointments WHERE anon_id=?').get(anon_id).c;
+  res.json({
+    ...r,
+    key_destroyed: keyGone,
+    private_rows_remaining: leftovers,
+    appointments_remaining: appts,
+    // If this is ever false, we have a bug and the claim on the privacy page is
+    // false with it. Checked by the test suite on every run.
+    complete: keyGone && leftovers === 0 && appts === 0,
+    legal_basis: 'Art. 17 GDPR',
+  });
 });
 
 // --- CSV exports for administrations ---
@@ -814,9 +1001,14 @@ app.post('/api/appointment', (req, res) => {
   if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const { due_ts, title } = req.body || {};
   if (!due_ts || !title || isNaN(Date.parse(due_ts))) return res.status(400).json({ error: 'due_ts (ISO) and title required', code: 'due_ts_iso_and_title_required' });
-  db.prepare('INSERT INTO appointments (anon_id, due_ts, title, created_at) VALUES (?,?,?,?)')
-    .run(anon_id, due_ts, String(title).slice(0, 200), new Date().toISOString());
-  appendEvent({ anon_id, kind: 'appointment', note: `${title} due ${due_ts}` });
+  // The title is prose the person typed. Sealed with the case DEK like a note,
+  // so a leaked DB file does not read "appeal hearing, lawyer Meier, Tuesday".
+  const dek = dekFor(anon_id);
+  const clean = String(title).slice(0, 200);
+  const stored = dek ? seal(dek, Buffer.from(clean, 'utf8')).toString('base64') : clean;
+  db.prepare('INSERT INTO appointments (anon_id, due_ts, title, created_at, sealed) VALUES (?,?,?,?,?)')
+    .run(anon_id, due_ts, stored, new Date().toISOString(), dek ? 1 : 0);
+  appendEvent({ anon_id, kind: 'appointment', note: `${clean} due ${due_ts}` });
   res.json({ ok: true });
 });
 
@@ -831,8 +1023,19 @@ app.get('/api/appointments/:anonId', (req, res) => {
   let anon_id = auth(req);
   if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'appointments');
   if (!anon_id) return res.status(403).json({ error: 'permission required', code: 'permission_required' });
-  res.json(db.prepare('SELECT id, due_ts, title, done, created_at FROM appointments WHERE anon_id=? ORDER BY due_ts').all(anon_id));
+  const dek = dekFor(anon_id);
+  res.json(db.prepare('SELECT id, due_ts, title, done, created_at, sealed FROM appointments WHERE anon_id=? ORDER BY due_ts')
+    .all(anon_id).map(a => ({ ...a, sealed: undefined, title: apptTitle(a, dek) })));
 });
+
+// One reader for both storage shapes: sealed base64 for new rows, plain text for
+// rows written before appointments were sealed.
+function apptTitle(a, dek) {
+  if (!a.sealed) return a.title;
+  if (!dek) return null;
+  const out = open(dek, Buffer.from(a.title, 'base64'));
+  return out ? out.toString('utf8') : null;
+}
 
 // --- ICS calendar export: anonymous appointment reminders without email/SMS.
 // The refugee downloads this once; their phone's calendar then reminds them
@@ -841,7 +1044,9 @@ app.get('/api/appointments/:anonId/calendar.ics', (req, res) => {
   let anon_id = auth(req);
   if (!anon_id) anon_id = consentAccess(req, req.params.anonId, 'calendar');
   if (!anon_id) return res.status(403).json({ error: 'permission required', code: 'permission_required' });
-  const appts = db.prepare('SELECT id, due_ts, title, done FROM appointments WHERE anon_id=? AND done=0 ORDER BY due_ts').all(anon_id);
+  const appts = db.prepare('SELECT id, due_ts, title, done, sealed FROM appointments WHERE anon_id=? AND done=0 ORDER BY due_ts').all(anon_id)
+    .map(a => ({ ...a, title: apptTitle(a, dekFor(anon_id)) }))
+    .filter(a => a.title);
   const icsDate = iso => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const esc = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
   const now = icsDate(new Date().toISOString());
@@ -971,6 +1176,9 @@ app.post('/api/family/dependent', (req, res) => {
   db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, lang, pin_hash, rejoin_hash, origin, ip_hash, pow_bits)
     VALUES (?,?,?,?,?,?,'self',?,?)`)
     .run(child, sha256(token), new Date().toISOString(), req.body?.lang || 'en', hashPin(pin), sha256(rejoin_key), ipHash(req.ip), pow.bits);
+  // The child gets its own key: erasing the child erases the child, and a
+  // guardian's key never opens it.
+  createCaseKey(child);
   appendEvent({ anon_id: child, kind: 'registered', status: 'unknown', note: 'opened by a guardian' });
   // Deliberately no noteAnchor(): a parent registering four children from one
   // phone is the normal case, not a bulk run. The 4-dependent cap and the
@@ -988,7 +1196,10 @@ app.post('/api/family/checkin', (req, res) => {
   const child = String(req.body?.child || '');
   if (!family.guards(anon_id, child)) return res.status(403).json({ error: 'not your dependent', code: 'not_your_dependent' });
   const { status, center_id, lat, lon } = req.body;
-  const r = appendEvent({ anon_id: child, kind: 'checkin', status, center_id, lat, lon, note: 'by guardian' });
+  const r = appendEvent({
+    anon_id: child, kind: 'checkin', status, center_id, lat, lon, note: 'by guardian',
+    cell_hash: cellHash(lat, lon),
+  });
   res.json({ ok: true, ...r });
 });
 

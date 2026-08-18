@@ -277,7 +277,13 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   Server errors carry a stable machine `code` next to their English `error`
   text; the client renders `t['e_' + code]` via `errMsg()`, so new API errors
   need an `e_<code>` entry in every locale. The long prose pages
-  (`About.tsx`, `Legal.tsx`) stay DE/EN only, by design.
+  (`About.tsx`, `Legal.tsx`) stay DE/EN only, by design; `Legal.tsx` carries the
+  same DE/EN toggle as About, language as an optional route segment
+  (`#/datenschutz/en/daten-3-3`), section/paragraph anchors identical in both.
+  The chosen UI language lives only on the device (`localStorage.lang`) — it is
+  **never sent to or stored by the server**: a language beside a case is a proxy
+  for origin. `cases.lang` is a dead column kept only for old rows (reset by a
+  guarded migration in `db.js`).
 - Centers seeded in `server/db.js` (Austria: reception, detention/PAZ,
   federal care incl. container-only facilities). Add countries there; anything
   missing can also be proposed from the app (see facility notes above).
@@ -308,6 +314,11 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   master key in `server/keys.json` (gitignored, mode 600, `RS_KEYS` override;
   back up with the DB). Format `RSE1|iv|tag|ct`; legacy plaintext blobs are
   encrypted in place at startup (chain unaffected — hash covers doc_name only).
+  **EXIF is stripped on the device before upload** (`stripJpegMeta` in
+  `web/src/exif.ts`, tested in `exif.test.mjs`): camera JPEGs carry GPS + capture
+  time in APP1, so "no coordinates are stored" must hold inside the blobs too.
+  Whole-segment drop (APP1/APP13/COM), lossless, no re-encode; non-JPEGs and
+  malformed files pass through verbatim. Do not add an upload path that skips it.
 - **PIN lock on "My case"**: the token in `localStorage` alone never opens a case.
   `Unlock` asks for the PIN (`POST /api/unlock`, 5 tries per 15 min), and the
   unlocked state lives in `sessionStorage` with a 1 h sliding idle window plus a

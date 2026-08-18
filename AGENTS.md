@@ -60,6 +60,29 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   `convert -background none -density 400 favicon.svg -resize NxN icon-N.png`
   (plus `apple-touch-icon.png` and a multi-size `favicon.ico`). Theme colour is
   `#0a7d5f` in `index.html` and the manifest.
+- **SEO / link previews**: the deployed origin is `https://refugeestatus.exe.xyz`
+  (`RS_ORIGIN` overrides it in the generator). `web/index.html` carries the
+  canonical link, the description, Open Graph/Twitter tags, `hreflang` for all
+  14 languages (as `?lang=xx` — `detectLang()` reads the query first, so those
+  URLs are real), JSON-LD (`WebSite` + `WebApplication`) and a `<noscript>`
+  summary so a crawler with no JS does not see an empty div.
+  - Because the app is one static file, index.html can only say one language.
+    `web/src/head.ts` (`useHead`) keeps `<title>`, the description and
+    `og:locale` in step with the chosen language and the current tab, from the
+    locale files (`seoTitle`, `seoDesc`) — never hardcoded, and never anything
+    from a case: a title travels in screenshots and screen recordings.
+  - `npm run seo` regenerates `public/robots.txt` and `public/sitemap.xml`
+    (`scripts/make-seo.mjs`); the language list is parsed out of `src/i18n.ts`,
+    so a new language cannot silently miss the sitemap. Only `/` and the
+    `?lang=` variants are listed: every other screen has a *fragment* address
+    (see `route.ts`) and a fragment is not a separate document to a crawler.
+    robots.txt disallows `/api/` but re-allows the anonymous read endpoints.
+  - `npm run og` regenerates the cards `public/og.png` (EN),
+    `public/og-de.png`, `public/og-square.png` from `scripts/og.html`, rendered
+    by the local headless browser (`scripts/shot.mjs`, CDP over a websocket) so
+    the card uses the same tokens and type as the app. Card copy is DE/EN only,
+    like the About and Legal prose. Commit the PNGs — a crawler fetches files,
+    it does not run our toolchain.
 - **Design system lives in `web/src/index.css`** — CSS custom properties for
   color/radius/shadow/easing (`--accent`, `--r-md`, `--sh-1`, `--ease`, …).
   Use them; do not hardcode hex values or ad-hoc radii in components.
@@ -247,6 +270,9 @@ cd web && npm run dev         # frontend :8000
 
 # typecheck / production build
 cd web && npx tsc -b && npm run build
+
+# regenerate SEO artefacts (only when languages/branding change)
+cd web && npm run seo && npm run og
 
 # smoke test
 curl -s -X POST localhost:8787/api/register -H 'Content-Type: application/json' -d '{}'

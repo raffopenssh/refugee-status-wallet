@@ -9,6 +9,7 @@ import { verifyProof, type ProofPayload } from './proof';
 import { solvePow, deviceHeaders } from './pow';
 import { saveBlob, shareFile, shareText, saveUrl, canShareFiles, canShareText, platform, qrCardPng } from './save';
 import { useRoute, navigate, clearQuery } from './route';
+import { useHead } from './head';
 import { AnchorH, useAnchorScroll } from './anchor';
 import './index.css';
 
@@ -419,6 +420,9 @@ export default function App() {
     return () => window.removeEventListener('languagechange', onChange);
   }, []);
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+  // index.html can only ship one language; the tab title and the description
+  // follow the chosen one, and the current screen (see head.ts).
+  useHead(lang, t, tab);
   // Sections of the help tab (integrity, proof checker, staff tools) are
   // addressable too: "#/help/verify" is the link you send to someone holding a
   // printed proof code who has no idea what to do with it.

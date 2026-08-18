@@ -1,0 +1,16 @@
+# refugeestatus.eu
+# The public side is meant to be found and quoted: press, lawyers, researchers.
+# The private side is not reachable by a crawler at all — case screens sit
+# behind a PIN, and every path below needs a token or a share code in a header.
+User-agent: *
+Allow: /
+Disallow: /api/
+
+# The read-only, anonymous endpoints are fine to fetch, and are the honest
+# machine-readable version of this site.
+Allow: /api/public
+Allow: /api/stats
+Allow: /api/integrity
+Allow: /api/centers
+
+Sitemap: https://refugeestatus.exe.xyz/sitemap.xml

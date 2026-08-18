@@ -441,5 +441,7 @@
   "hubAppts": "Rendez-vous et délais",
   "hubHistory": "Mon historique",
   "hubProof": "Preuve hors ligne",
-  "hubFamily": "Famille"
+  "hubFamily": "Famille",
+  "seoTitle": "où sont les réfugiés et combien de temps ils attendent",
+  "seoDesc": "Enregistrements anonymes et inviolables pour les réfugiés : ni noms ni papiers. Registre chaîné par hachage des lieux et temps d’attente, vérifiable par tous."
 }

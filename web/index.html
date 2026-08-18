@@ -9,11 +9,113 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#0a7d5f" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <meta name="description" content="Anonymous, tamper-evident record of where refugees are and how long they wait." />
-    <title>refugeestatus.eu</title>
+
+    <title>refugeestatus.eu — anonymous, tamper-evident record of where refugees are</title>
+    <meta name="description" content="Anonymous, tamper-evident check-ins for refugees: no names, no papers. A hash-chained record of where people are and how long they wait, verifiable by anyone." />
+    <meta name="application-name" content="refugeestatus.eu" />
+    <meta name="apple-mobile-web-app-title" content="refugeestatus" />
+    <!-- The site is useful to journalists and lawyers, so it should be findable;
+         nothing indexable is personal. Case screens live behind a PIN and behind
+         a fragment, which is never sent to a server, let alone to a crawler. -->
+    <meta name="robots" content="index,follow,max-image-preview:large" />
+    <link rel="canonical" href="https://refugeestatus.exe.xyz/" />
+
+    <!-- Language variants are real URLs (?lang=xx), which is what hreflang needs:
+         the app reads the parameter before it looks at localStorage or the
+         browser's languages (detectLang in src/App.tsx). -->
+    <link rel="alternate" hreflang="x-default" href="https://refugeestatus.exe.xyz/" />
+    <link rel="alternate" hreflang="en" href="https://refugeestatus.exe.xyz/?lang=en" />
+    <link rel="alternate" hreflang="de" href="https://refugeestatus.exe.xyz/?lang=de" />
+    <link rel="alternate" hreflang="ar" href="https://refugeestatus.exe.xyz/?lang=ar" />
+    <link rel="alternate" hreflang="fa" href="https://refugeestatus.exe.xyz/?lang=fa" />
+    <link rel="alternate" hreflang="ps" href="https://refugeestatus.exe.xyz/?lang=ps" />
+    <link rel="alternate" hreflang="ckb" href="https://refugeestatus.exe.xyz/?lang=ckb" />
+    <link rel="alternate" hreflang="ku" href="https://refugeestatus.exe.xyz/?lang=ku" />
+    <link rel="alternate" hreflang="tr" href="https://refugeestatus.exe.xyz/?lang=tr" />
+    <link rel="alternate" hreflang="ru" href="https://refugeestatus.exe.xyz/?lang=ru" />
+    <link rel="alternate" hreflang="uk" href="https://refugeestatus.exe.xyz/?lang=uk" />
+    <link rel="alternate" hreflang="so" href="https://refugeestatus.exe.xyz/?lang=so" />
+    <link rel="alternate" hreflang="hi" href="https://refugeestatus.exe.xyz/?lang=hi" />
+    <link rel="alternate" hreflang="pa" href="https://refugeestatus.exe.xyz/?lang=pa" />
+    <link rel="alternate" hreflang="fr" href="https://refugeestatus.exe.xyz/?lang=fr" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="refugeestatus.eu" />
+    <meta property="og:url" content="https://refugeestatus.exe.xyz/" />
+    <meta property="og:title" content="Where people are. How long they wait." />
+    <meta property="og:description" content="Anonymous, tamper-evident check-ins for refugees: no names, no papers. A hash-chained record anyone can verify." />
+    <meta property="og:image" content="https://refugeestatus.exe.xyz/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="refugeestatus.eu — anonymous, tamper-evident check-ins. No names, no papers." />
+    <meta property="og:locale" content="en_GB" />
+    <meta property="og:locale:alternate" content="de_AT" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Where people are. How long they wait." />
+    <meta name="twitter:description" content="Anonymous, tamper-evident check-ins for refugees: no names, no papers. A hash-chained record anyone can verify." />
+    <meta name="twitter:image" content="https://refugeestatus.exe.xyz/og.png" />
+    <meta name="twitter:image:alt" content="refugeestatus.eu — anonymous, tamper-evident check-ins. No names, no papers." />
+    <!-- og-de.png and og-square.png are built alongside og.png (scripts/make-og.mjs).
+         A crawler always gets the English card, because a static file cannot
+         negotiate language; the other two are for posts written in German and
+         for the platforms that crop previews square. -->
+
+    <!-- Structured data. Only claims that are true of the deployed product:
+         free, no account in the usual sense, an open read API. -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebSite",
+          "@id": "https://refugeestatus.exe.xyz/#website",
+          "url": "https://refugeestatus.exe.xyz/",
+          "name": "refugeestatus.eu",
+          "description": "Anonymous, tamper-evident record of where refugees are and how long they wait.",
+          "image": ["https://refugeestatus.exe.xyz/og.png", "https://refugeestatus.exe.xyz/og-square.png"],
+          "inLanguage": ["en", "de", "ar", "fa", "ps", "ckb", "ku", "tr", "ru", "uk", "so", "hi", "pa", "fr"]
+        },
+        {
+          "@type": "WebApplication",
+          "@id": "https://refugeestatus.exe.xyz/#app",
+          "name": "refugeestatus.eu",
+          "url": "https://refugeestatus.exe.xyz/",
+          "applicationCategory": "GovernmentApplication",
+          "operatingSystem": "Any (progressive web app)",
+          "browserRequirements": "Requires JavaScript. Works offline after the first visit.",
+          "isAccessibleForFree": true,
+          "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+          "featureList": [
+            "Anonymous case ID, no name or papers required",
+            "Hash-chained, publicly auditable check-in history",
+            "Encrypted documents",
+            "Expiring, revocable share codes for NGOs and lawyers",
+            "Offline, signed proof of status"
+          ],
+          "isPartOf": { "@id": "https://refugeestatus.exe.xyz/#website" }
+        }
+      ]
+    }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <!-- A crawler (and anyone with JavaScript off) otherwise sees an empty div.
+         This is a summary of the same page, not a hidden keyword list. -->
+    <noscript>
+      <main style="max-width:40rem;margin:3rem auto;padding:0 1.25rem;font:16px/1.6 system-ui,sans-serif;color:#0f172a">
+        <h1>refugeestatus.eu</h1>
+        <p>An anonymous, tamper-evident record of where refugees are and how long they wait.
+          People register without a name or papers, receive a random ID (RS-XXXX-XXXX) and
+          check in whenever they are moved. Every entry is appended to a hash chain, so no
+          entry — not even ours — can be changed afterwards.</p>
+        <p>The public table shows only anonymous IDs, status, timestamps and facility. GPS,
+          notes and documents need the person's own key or a share code they issued.</p>
+        <p>This application needs JavaScript. The data is also available without it, through
+          the open API: <code>/api/public</code>, <code>/api/stats</code>,
+          <code>/api/integrity</code> and <code>/api/audit/RS-XXXX-XXXX</code>.</p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

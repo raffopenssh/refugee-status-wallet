@@ -441,5 +441,7 @@
   "hubAppts": "Appointments",
   "hubHistory": "History",
   "hubProof": "Offline proof",
-  "hubFamily": "Family"
+  "hubFamily": "Family",
+  "seoTitle": "where refugees are and how long they wait",
+  "seoDesc": "Anonymous, tamper-evident check-ins for refugees: no names, no papers. A hash-chained record of where people are and how long they wait, verifiable by anyone."
 }

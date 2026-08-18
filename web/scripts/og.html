@@ -1,0 +1,76 @@
+<!doctype html>
+<!--
+  Source of the social-card images in web/public (og.png, og-de.png, og-square.png).
+  Rendered by a real browser (node scripts/make-og.mjs) instead of hand-drawn in
+  ImageMagick, so the card uses the same colours, the same type and the same
+  shaping as the app itself.
+
+  Query string: ?l=de|en  ?v=wide|square
+  Two languages only, like the About and Legal prose: a card is a promise the
+  operator makes to a reader, and those two are the languages the operator can
+  stand behind. The in-app UI is translated into fourteen.
+-->
+<html><head><meta charset="utf-8"><style>
+  html, body { margin: 0; padding: 0 }
+  body {
+    /* mirrors web/src/index.css tokens: --bg, --accent, --accent-ink, --fg, --fg-soft */
+    width: 1200px; height: 630px; box-sizing: border-box; padding: 64px 72px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    font-family: ui-sans-serif, system-ui, 'Noto Sans', 'DejaVu Sans', sans-serif;
+    color: #0f172a; background: #f5f7f9;
+    background-image: radial-gradient(1100px 520px at 88% -14%, #e7f5f0 0%, rgba(231,245,240,0) 62%);
+  }
+  body.square { width: 1200px; height: 1200px; padding: 104px 88px }
+  .top { display: flex; align-items: center; gap: 18px }
+  .mark { width: 72px; height: 72px; border-radius: 18px; background: #0a7d5f;
+          display: flex; align-items: center; justify-content: center }
+  .site { font-size: 30px; font-weight: 650; letter-spacing: -.01em }
+  h1 { font-size: 62px; line-height: 1.08; letter-spacing: -.025em; margin: 34px 0 0; max-width: 20ch; font-weight: 680 }
+  h1 em { font-style: normal; color: #06614a }
+  p { font-size: 27px; line-height: 1.45; color: #334155; margin: 22px 0 0; max-width: 46ch }
+  .square .mark { width: 96px; height: 96px; border-radius: 24px }
+  .square .site { font-size: 40px }
+  .square h1 { font-size: 96px; margin-top: 72px; max-width: 12ch }
+  .square p { font-size: 38px; margin-top: 44px; max-width: 24ch }
+  .foot { display: flex; gap: 12px; flex-wrap: wrap }
+  .chip { font-size: 22px; padding: 11px 20px; border-radius: 999px; background: #fff; color: #334155;
+          box-shadow: 0 1px 2px rgba(15,23,42,.05), 0 8px 24px rgba(15,23,42,.06) }
+  .chip.on { background: #0a7d5f; color: #fff; box-shadow: 0 6px 16px rgba(10,125,95,.28);
+             font-variant-numeric: tabular-nums; font-family: ui-monospace, 'DejaVu Sans Mono', monospace }
+  .square .chip { font-size: 28px; padding: 14px 26px }
+</style></head><body>
+  <div>
+    <div class="top">
+      <div class="mark"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.43 12.935c.357-.967.57-1.955.57-2.935a8 8 0 0 0-16 0c0 4.993 5.539 10.193 7.399 11.799a1 1 0 0 0 1.202 0 32.197 32.197 0 0 0 .813-.728"/><circle cx="12" cy="10" r="3"/><path d="m16 18 2 2 4-4"/></svg></div>
+      <div class="site">refugeestatus.eu</div>
+    </div>
+    <h1 id="h"></h1>
+    <p id="p"></p>
+  </div>
+  <div class="foot" id="f"></div>
+<script>
+  const q = new URLSearchParams(location.search);
+  const L = {
+    en: {
+      h: ['Where people are.', 'How long they wait.'],
+      p: 'Anonymous, tamper-evident check-ins. No names, no papers — a hash-chained record anyone can verify.',
+      f: ['no names', 'encrypted documents', 'consent share codes'],
+    },
+    de: {
+      h: ['Wo Menschen sind.', 'Wie lange sie warten.'],
+      p: 'Anonyme, fälschungssichere Check-ins. Keine Namen, keine Papiere — eine Hash-Kette, die jede und jeder prüfen kann.',
+      f: ['keine Namen', 'verschlüsselte Dokumente', 'Einwilligung statt Zugriff'],
+    },
+  };
+  const c = L[q.get('l') === 'de' ? 'de' : 'en'];
+  const sq = q.get('v') === 'square';
+  if (sq) { document.body.classList.add('square'); document.body.style.height = '1200px'; }
+  document.getElementById('h').innerHTML = c.h[0] + ' <em>' + c.h[1] + '</em>';
+  document.getElementById('p').textContent = c.p;
+  // one row, always: a wrapped second row collides with the paragraph above
+  const chips = ['RS-XXXX-XXXX'].concat(sq ? c.f.slice(0, 2) : c.f);
+  document.getElementById('f').innerHTML = chips
+    .map((x, i) => '<span class="chip' + (i ? '' : ' on') + '">' + x + '</span>').join('');
+</script>
+</body></html>

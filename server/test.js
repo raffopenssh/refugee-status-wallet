@@ -715,8 +715,10 @@ test('the event commitment does not leak the private values', async () => {
   await post('/api/checkin', { anon_id: a.anon_id, status: 'reception', lat: 48.0117, lon: 16.2925 }, H);
   const ex = await j(await fetch(`${B}/api/export/${a.anon_id}`, { headers: H }));
   const ev = ex.events.find(e => e.kind === 'checkin');
+  // The stored position is the coarsened one (~110 m), so the values a verifier
+  // opens the commitment with are the values we kept, not the ones sent.
   const guess = JSON.stringify({
-    lat: 48.0117, lon: 16.2925, note: null, doc_name: null, doc_mime: null, doc_type: null,
+    lat: 48.012, lon: 16.293, note: null, doc_name: null, doc_mime: null, doc_type: null,
   });
   // Knowing the exact values is not enough without the salt.
   assert.notStrictEqual(crypto.createHash('sha256').update(guess).digest('hex'), ev.priv_commit,
@@ -749,6 +751,74 @@ test('every server error carries a code that every language translates', async (
   // and the wire format actually looks like that
   const r = await j(await post('/api/unlock', { anon_id: 'RS-NOPE-NOPE', pin: '123456' }));
   assert.ok(r.code && r.error, 'errors carry both a code and English text');
+});
+
+// The app writes no access log, but nothing in front of it is under our control:
+// proxies, CDNs and crash reporters log request lines by default. So the private
+// endpoints must be reachable without putting the case ID in the URL, or "which
+// case was read, when" leaks through infrastructure we do not own and cannot
+// erase on request.
+test('private endpoints work with no ID in the URL', async () => {
+  const a = await register();
+  const H = { 'X-Case-Token': a.token };
+  await post('/api/checkin', { anon_id: a.anon_id, status: 'reception', note: 'hello' }, H);
+
+  const mine = await j(await fetch(`${B}/api/me/case`, { headers: H }));
+  assert.strictEqual(mine.anon_id, a.anon_id, 'the token alone identifies the case');
+  assert.ok(mine.events.some(e => e.kind === 'checkin'), 'and returns the same data');
+
+  // Same for the rest of the private surface.
+  for (const path of ['/api/me/export', '/api/me/appointments', '/api/me/consents',
+    '/api/me/family', '/api/me/proof', '/api/me/audit']) {
+    const r = await fetch(`${B}${path}`, { headers: H });
+    assert.strictEqual(r.status, 200, `${path} is reachable without an ID`);
+  }
+
+  // It must be the token doing the work, not the shape of the URL.
+  assert.strictEqual((await fetch(`${B}/api/me/case`)).status, 404,
+    'no token: the route does not even admit to existing');
+  assert.strictEqual((await fetch(`${B}/api/me/case`, {
+    headers: { 'X-Case-Token': 'not-a-real-token' } })).status, 404, 'wrong token: same');
+
+  // And one case's token must never resolve to another's data.
+  const b = await register();
+  const other = await j(await fetch(`${B}/api/me/case`, { headers: { 'X-Case-Token': b.token } }));
+  assert.strictEqual(other.anon_id, b.anon_id, 'each token resolves to its own case only');
+  assert.notStrictEqual(other.anon_id, a.anon_id);
+});
+
+// Data minimisation is a promise the code has to keep against its own future.
+// The phone can offer millimetres; the purpose ("which facility, on which day")
+// is satisfied at 900 m. So a precise fix is refused at the door rather than
+// merely not asked for -- an old cached bundle, a check-in queued offline by a
+// previous version, or plain curl must not be able to put a doorway into the DB.
+test('positions are coarsened on arrival, whatever the client sends', async () => {
+  const a = await register();
+  const H = { 'X-Case-Token': a.token };
+  await post('/api/checkin', {
+    anon_id: a.anon_id, status: 'reception',
+    lat: 48.01173456789, lon: 16.29254321,   // metre-precise, as a phone gives it
+  }, H);
+  const ex = await j(await fetch(`${B}/api/export/${a.anon_id}`, { headers: H }));
+  const ev = ex.events.find(e => e.kind === 'checkin');
+  assert.strictEqual(ev.private.lat, 48.012, 'latitude is rounded to 3 decimals');
+  assert.strictEqual(ev.private.lon, 16.293, 'longitude is rounded to 3 decimals');
+  // Which is still comfortably inside the radius used to name a facility, so
+  // minimisation costs the person nothing.
+  assert.ok(Math.abs(ev.private.lat - 48.01173456789) * 111000 < 900,
+    'the rounding error is far smaller than the facility match radius');
+});
+
+// The facility list is public data, so the client can hold it and match on the
+// device. This test pins the property that makes that worthwhile: the list
+// endpoint needs no position at all.
+test('the facility list is servable without any coordinates', async () => {
+  const all = await j(await fetch(`${B}/api/centers`));
+  assert.ok(Array.isArray(all) && all.length > 0, 'the whole list comes back');
+  assert.ok(all.every(c => 'lat' in c && 'name' in c),
+    'with the coordinates the device needs to do its own matching');
+  // Small enough that downloading the haystack beats sending the needle.
+  assert.ok(JSON.stringify(all).length < 200_000, 'and it is small enough to ship to a phone');
 });
 
 // English is the source of truth and everything falls back to it, but a

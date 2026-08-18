@@ -14,6 +14,39 @@ const app = express();
 app.set('trust proxy', 'loopback'); // vite dev proxy forwards X-Forwarded-For
 app.use(express.json({ limit: '8mb' }));
 
+// --- /api/me/... : the same private endpoints, with no ID in the URL ---------
+//
+// We write no access log of our own (Datenschutz 3.4), but that promise only
+// covers this process. Any reverse proxy, CDN, TLS terminator or crash reporter
+// in front of it logs request lines by default, and the request line contained
+// the anonymous ID: /api/case/RS-XXXX-XXXX. Anyone holding those logs could
+// reconstruct which case was read, from where and how often, without ever
+// touching our encrypted database.
+//
+// So the private routes get an alias with no ID in it. The token in the header
+// already says which case (see auth), the ID in the path was never doing any
+// security work, and headers do not appear in access logs. This rewrites onto
+// the existing handlers rather than registering second copies, so the two
+// spellings cannot drift apart: /api/me/case IS /api/case/<the token's case>.
+//
+// The old paths stay: a cached PWA build still calls them, and an NGO with a
+// share code has no owner token to resolve, so its URL must carry the ID.
+app.use((req, _res, next) => {
+  const m = /^\/api\/me(\/.*)?$/.exec(req.path);
+  if (!m) return next();
+  const token = req.headers['x-case-token'];
+  if (!token) return next();
+  const row = db.prepare('SELECT anon_id FROM cases WHERE token_hash=?').get(sha256(String(token)));
+  if (!row) return next();
+  const seg = (m[1] || '').replace(/^\//, '');
+  const [head, ...tail] = seg ? seg.split('/') : ['case'];
+  // /api/me/case -> /api/case/:id ; /api/me/case/doc/3 -> /api/case/:id/doc/3
+  const target = `/api/${head}/${encodeURIComponent(row.anon_id)}${tail.length ? '/' + tail.join('/') : ''}`;
+  const q = req.url.indexOf('?');
+  req.url = target + (q === -1 ? '' : req.url.slice(q));
+  next();
+});
+
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no confusable chars
 function randId(groups = 2, len = 4, prefix = 'RS') {
   const g = [];
@@ -25,12 +58,26 @@ function randId(groups = 2, len = 4, prefix = 'RS') {
   return `${prefix}-${g.join('-')}`;
 }
 
+// Owner auth. The token is the credential; the anonymous ID is not a secret.
+//
+// The ID may be supplied in the path (older clients) or the body, but a token on
+// its own is enough to find the case -- which is what lets the private endpoints
+// be addressed as /api/me/... with no ID in the URL at all. That matters because
+// this app writes no access log, yet every reverse proxy and CDN in front of it
+// logs URLs by default: a path is the one part of a request that leaks whether
+// we cooperate or not. A header does not appear in those logs, so "which case"
+// stops being a fact the infrastructure records.
 function auth(req) {
   const token = req.headers['x-case-token'] || req.body?.token || req.query?.token;
+  if (!token) return null;
+  const token_hash = sha256(String(token));
   const anon_id = req.params.anonId || req.body?.anon_id;
-  if (!token || !anon_id) return null;
-  const row = db.prepare('SELECT anon_id FROM cases WHERE anon_id=? AND token_hash=?')
-    .get(anon_id, sha256(String(token)));
+  if (anon_id) {
+    const row = db.prepare('SELECT anon_id FROM cases WHERE anon_id=? AND token_hash=?')
+      .get(anon_id, token_hash);
+    return row ? row.anon_id : null;
+  }
+  const row = db.prepare('SELECT anon_id FROM cases WHERE token_hash=?').get(token_hash);
   return row ? row.anon_id : null;
 }
 
@@ -358,9 +405,16 @@ app.post('/api/pin', (req, res) => {
 app.post('/api/checkin', (req, res) => {
   const anon_id = auth(req);
   if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
-  const { status, center_id, lat, lon, note } = req.body;
+  const { status, center_id, note } = req.body;
+  // Coarsened on arrival (~110 m): the purpose is "which facility, on which
+  // day", which 900 m matching already satisfies, so a metre-precise fix is
+  // extra detail about a person with no extra use to their case. Clients round
+  // too; doing it here as well means an old cached bundle or a check-in queued
+  // offline by the previous version cannot smuggle precision back in.
+  const lat = coarse(Number(req.body?.lat)), lon = coarse(Number(req.body?.lon));
   const r = appendEvent({
-    anon_id, kind: 'checkin', status, center_id, lat, lon, note,
+    anon_id, kind: 'checkin', status, center_id,
+    lat: Number.isFinite(lat) ? lat : null, lon: Number.isFinite(lon) ? lon : null, note,
     // the only derivative of the position that outlives the sealed blob, and it
     // is peppered, coarse and deleted after a week (see sybil.js)
     cell_hash: cellHash(lat, lon),
@@ -508,20 +562,39 @@ app.get('/api/centers', (req, res) => {
   res.json(rows.map(r => ({ ...r, near: near.includes(r) })));
 });
 
-// What is at these coordinates? Used by the check-in form right after the phone
-// returns a fix. Returns the best match (if any) plus the runners-up, so the UI
-// can say "you seem to be at X" and still offer alternatives.
+// Round any position we are given to ~110 m before it is compared or stored.
+// The client already rounds (web/src/geo.ts), but a server that *accepts*
+// metre-precise coordinates stores them the moment anything sends them: an old
+// cached build, a queued offline check-in written by the previous version, or
+// plain curl. Precision we refuse to accept cannot leak later.
+function coarse(v) {
+  return Number.isFinite(v) ? Math.round(v * 1e3) / 1e3 : v;
+}
+
+// Deprecated: facility matching now happens on the device, which is the only
+// place a position cannot leak from. It stays for clients still running the
+// previous bundle (a PWA can be cached for weeks) and for the offline queue.
+//
+// Coordinates in a query string are the problem this endpoint had: URLs are the
+// most-logged thing in any stack -- proxy logs, error reporters, browser history
+// -- so a fix could survive in places we neither control nor can erase, even for
+// somebody who had switched GPS off for their record. Two mitigations, since the
+// route cannot vanish yet: the position is rounded before use, and the response
+// tells a cached client to stop calling.
 app.get('/api/centers/near', (req, res) => {
-  const lat = Number(req.query.lat), lon = Number(req.query.lon);
+  const lat = coarse(Number(req.query.lat)), lon = coarse(Number(req.query.lon));
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return res.status(400).json({ error: 'lat and lon required', code: 'lat_and_lon_required' });
   const rows = listCenters(lat, lon).filter(r => r.distance_m != null);
   const near = rows.filter(r => r.distance_m <= MATCH_M);
+  res.set('Deprecation', 'true');
+  res.set('Cache-Control', 'no-store');
   res.json({
     match: near[0] || null,
     near: near.slice(0, 5),
     nearest: rows.slice(0, 5),
     match_radius_m: MATCH_M,
     confirms_needed: CONFIRMS_NEEDED,
+    deprecated: 'Matching is done on the device now; this endpoint exists only for older clients and does not need to be called. GET /api/centers returns the whole list (~6 KB).',
   });
 });
 
@@ -536,7 +609,10 @@ app.post('/api/centers/propose', (req, res) => {
   if (name.length < 3) return res.status(400).json({ error: 'name required', code: 'name_required' });
   const type = CENTER_TYPES.includes(req.body?.type) ? req.body.type : 'other';
   const country = String(req.body?.country || 'AT').toUpperCase().slice(0, 2);
-  const lat = Number(req.body?.lat), lon = Number(req.body?.lon);
+  // A proposed facility's coordinates become a public row, so they are rounded
+  // as well: what we have is where the proposer stood, not the facility's
+  // address, and it may be where they sleep.
+  const lat = coarse(Number(req.body?.lat)), lon = coarse(Number(req.body?.lon));
   const hasGps = Number.isFinite(lat) && Number.isFinite(lon);
   if (!hasGps) return res.status(400).json({ error: 'gps position required to propose a facility', code: 'gps_position_required_to_propose_a_facility' });
   // Don't create near-duplicates: if something with a similar name is already
@@ -570,7 +646,7 @@ app.post('/api/centers/:id/confirm', (req, res) => {
   if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const c = db.prepare('SELECT * FROM centers WHERE id=?').get(Number(req.params.id));
   if (!c) return res.status(404).json({ error: 'unknown facility', code: 'unknown_facility' });
-  const lat = Number(req.body?.lat), lon = Number(req.body?.lon);
+  const lat = coarse(Number(req.body?.lat)), lon = coarse(Number(req.body?.lon));
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return res.status(400).json({ error: 'gps position required', code: 'gps_position_required' });
   if (c.lat == null || distM(lat, lon, c.lat, c.lon) > MATCH_M)
     return res.status(400).json({ error: 'you are not at this facility', code: 'you_are_not_at_this_facility' });
@@ -1195,9 +1271,11 @@ app.post('/api/family/checkin', (req, res) => {
   if (!anon_id) return res.status(401).json({ error: 'invalid id or token', code: 'invalid_id_or_token' });
   const child = String(req.body?.child || '');
   if (!family.guards(anon_id, child)) return res.status(403).json({ error: 'not your dependent', code: 'not_your_dependent' });
-  const { status, center_id, lat, lon } = req.body;
+  const { status, center_id } = req.body;
+  const lat = coarse(Number(req.body?.lat)), lon = coarse(Number(req.body?.lon));
   const r = appendEvent({
-    anon_id: child, kind: 'checkin', status, center_id, lat, lon, note: 'by guardian',
+    anon_id: child, kind: 'checkin', status, center_id, note: 'by guardian',
+    lat: Number.isFinite(lat) ? lat : null, lon: Number.isFinite(lon) ? lon : null,
     cell_hash: cellHash(lat, lon),
   });
   res.json({ ok: true, ...r });

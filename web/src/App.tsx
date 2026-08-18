@@ -8,6 +8,7 @@ import { enqueue, flushQueue, getQueue } from './offline';
 import { verifyProof, type ProofPayload } from './proof';
 import { solvePow, deviceHeaders } from './pow';
 import { saveBlob, shareFile, shareText, saveUrl, canShareFiles, canShareText, platform, qrCardPng } from './save';
+import { matchCenters, coarse } from './geo';
 import { useRoute, navigate, clearQuery } from './route';
 import { useHead } from './head';
 import { AnchorH, useAnchorScroll } from './anchor';
@@ -1615,7 +1616,7 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
   // count: checking in on several days. No shaming, just the rule made visible.
   useEffect(() => {
     if (mode !== 'case' || !anonId) return;
-    fetch(`/api/audit/${anonId}`).then(r => r.ok ? r.json() : null).then(d => {
+    fetch('/api/me/audit', { headers: hdrs }).then(r => r.ok ? r.json() : null).then(d => {
       if (!d) return;
       setTrust(d.trust);
       setCheckins((d.events || []).filter((e: any) => e.kind === 'checkin').length);
@@ -1638,7 +1639,17 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
     try {
       const p = await new Promise<GeolocationPosition>((ok, no) =>
         navigator.geolocation.getCurrentPosition(ok, no, { timeout: 8000, maximumAge: 60000 }));
-      const v = { lat: p.coords.latitude, lon: p.coords.longitude };
+      // Rounded here, at the only point where a precise fix exists, so no other
+      // part of the app can leak what it never receives (~110 m, see geo.ts).
+      //
+      // The phone offers metres. The purpose is "which facility, on which day",
+      // and facilities are matched at 900 m -- so metre precision is not
+      // evidence, it is a floor plan. It would record which building and which
+      // wing, and on a bad day that someone slept at a particular address,
+      // visited a clinic, or sat in a lawyer's office. None of that strengthens
+      // the person's case, and all of it would be in the file if their case is
+      // ever opened by someone else.
+      const v = coarse({ lat: p.coords.latitude, lon: p.coords.longitude });
       setPos(v);
       return v;
     } catch { return null; }
@@ -1699,7 +1710,7 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
   // the URL: on Android an opened tab full of JSON is not something anyone can
   // hand to a lawyer, and the token would sit in the browser history.
   const downloadIcs = () =>
-    saveUrl(`/api/appointments/${anonId}/calendar.ics`, `${anonId}-appointments.ics`,
+    saveUrl('/api/me/appointments/calendar.ics', `${anonId}-appointments.ics`,
       { 'X-Case-Token': token }, anonId).catch(() => setMsg(t.saveFailed));
 
   // Printable one-pager: rejoin QR (works with memorized PIN), open appointments,
@@ -1754,7 +1765,7 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
   };
 
   const loadCodes = async () => {
-    const r = await fetch(`/api/consents/${anonId}`, { headers: hdrs });
+    const r = await fetch('/api/me/consents', { headers: hdrs });
     if (r.ok) { const d = await r.json(); setCodes(d.consents); setAccesses(d.accesses); }
   };
 
@@ -1764,20 +1775,20 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
   };
 
   const loadHist = async () => {
-    const r = await fetch(`/api/case/${anonId}`, { headers: hdrs });
+    const r = await fetch('/api/me/case', { headers: hdrs });
     if (r.ok) setHist((await r.json()).events); else setMsg(errMsg(t, await r.json()));
-    const a = await fetch(`/api/audit/${anonId}`);
+    const a = await fetch('/api/me/audit', { headers: hdrs });
     if (a.ok) setChain((await a.json()).chain_intact);
     // The home screen shows counts, so the household size is fetched here too
     // rather than only while the family card happens to be on screen.
-    fetch(`/api/family/${anonId}`, { headers: { 'X-Case-Token': token } })
+    fetch('/api/me/family', { headers: { 'X-Case-Token': token } })
       .then(x => x.ok ? x.json() : null)
       .then(d => setFamCount(d?.members?.length || 0)).catch(() => {});
     loadAppts(); loadCodes();
   };
 
   const loadAppts = async () => {
-    const r = await fetch(`/api/appointments/${anonId}`, { headers: hdrs });
+    const r = await fetch('/api/me/appointments', { headers: hdrs });
     if (r.ok) setAppts(await r.json());
   };
 
@@ -1793,12 +1804,12 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
   };
 
   const exportCase = () =>
-    saveUrl(`/api/export/${anonId}`, `${anonId}-export.json`,
+    saveUrl('/api/me/export', `${anonId}-export.json`,
       { 'X-Case-Token': token }, anonId).catch(() => setMsg(t.saveFailed));
 
   // "only you can open them" is a promise that needs a way to open them.
   const openDoc = (seq: number, name: string) =>
-    saveUrl(`/api/case/${anonId}/doc/${seq}`, name || `${anonId}-${seq}`,
+    saveUrl(`/api/me/case/doc/${seq}`, name || `${anonId}-${seq}`,
       { 'X-Case-Token': token }, anonId).catch(() => setMsg(t.saveFailed));
 
   const erase = async () => {
@@ -2121,7 +2132,7 @@ function Family({ t, anonId, token, ready, onCount }: { t: Record<string, string
 
   const load = async () => {
     if (!ready) return;
-    const r = await fetch(`/api/family/${anonId}`, { headers: { 'X-Case-Token': token } });
+    const r = await fetch('/api/me/family', { headers: { 'X-Case-Token': token } });
     if (r.ok) { const d = await r.json(); setFam(d); onCount?.((d.members || []).length); }
   };
   useEffect(() => { load(); }, [anonId, ready]);
@@ -2257,7 +2268,7 @@ function OfflineProof({ t, anonId, token, ready }: { t: Record<string, string>; 
   const issue = async () => {
     setErr('');
     try {
-      const r = await fetch(`/api/proof/${anonId}`, { headers: { 'X-Case-Token': token } });
+      const r = await fetch('/api/me/proof', { headers: { 'X-Case-Token': token } });
       if (!r.ok) return setErr(errMsg(t, await r.json()));
       const d = await r.json();
       const p = { proof: d.proof, payload: d.payload };
@@ -2596,22 +2607,31 @@ function CenterPicker({ t, centers, setCenters, value, onChange, useGps, pos, lo
     setState('locating'); setMsg(''); setGuess(null);
     const p = pos || (await locate());
     if (!p) { setState('nomatch'); return; }
-    try {
-      const r = await fetch(`/api/centers/near?lat=${p.lat}&lon=${p.lon}`);
-      const d = await r.json();
-      setNearest(d.nearest || []);
-      if (d.match) { setGuess(d.match); setState('guess'); }
-      else setState('nomatch');
-    } catch { setState('nomatch'); }
+    // Matched here, on the device: the coordinates are never sent. See geo.ts.
+    // Without the list there is no haystack, so say nothing rather than "no
+    // facility here", which would be a wrong answer dressed as a real one.
+    const list = centers.length ? centers : await fetch('/api/centers')
+      .then(r => r.json()).then((l: Center[]) => { setCenters(l); return l; })
+      .catch(() => [] as Center[]);
+    if (!list.length) { setState('manual'); setMsg(t.centerNeedGps); return; }
+    const d = matchCenters(list, p);
+    setNearest(d.nearest);
+    if (d.match) { setGuess(d.match); setState('guess'); }
+    else setState('nomatch');
   };
 
   // Detect once, automatically, but only if the person left GPS on and has not
   // already picked a facility by hand.
+  //
+  // Waits for the facility list: matching moved onto the device, so the list is
+  // the haystack and an empty one matches nothing. Firing on mount would have
+  // reported "no facility here" to anyone standing in a facility whose phone had
+  // not finished the 6 KB download -- worse than the server call it replaced.
   useEffect(() => {
-    if (asked.current || !useGps || value) return;
+    if (asked.current || !useGps || value || !centers.length) return;
     asked.current = true;
     detect();
-  }, [useGps]);
+  }, [useGps, centers.length]);
 
   // Remember the object we picked (not just the id): the plain /api/centers list
   // carries no distance, and dropping the "37 m" chip the moment you confirm
@@ -2625,8 +2645,11 @@ function CenterPicker({ t, centers, setCenters, value, onChange, useGps, pos, lo
   const confirmExisting = async (c: Center) => {
     const p = pos || (await locate());
     if (!p) { setMsg(t.centerNeedGps); return; }
+    // The one place a position still has to travel: the server must satisfy
+    // itself that the voter was actually there, or confirmations would be worth
+    // nothing. Rounded to ~110 m first (coarse), which the 900 m radius absorbs.
     const r = await fetch(`/api/centers/${c.id}/confirm`, {
-      method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId, ...p }),
+      method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId, ...coarse(p) }),
     });
     setMsg(r.ok ? t.centerConfirmed : errMsg(t, await r.json()));
     if (r.ok) fetch('/api/centers').then(x => x.json()).then(setCenters);
@@ -2756,9 +2779,18 @@ function AddCenter({ t, anonId, token, pos, locate, onAdded, onCancel }: {
     setBusy(true); setErr('');
     const p = pos || (await locate());
     if (!p) { setErr(t.centerNeedGps); setBusy(false); return; }
+    // Proposing a facility is the one moment where sending a location is the
+    // point: the person is choosing to put a place on a public map, and the row
+    // they create is served to everyone from /api/centers forever.
+    //
+    // Which is exactly why it is rounded (coarse, ~110 m). The position we have
+    // is not the facility's address, it is where that person was standing when
+    // they typed the name -- possibly the spot where they sleep. A facility is a
+    // compound matched at 900 m, so a doorway-accurate fix buys the map nothing
+    // and publishes something about the proposer.
     const r = await fetch('/api/centers/propose', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Case-Token': token },
-      body: JSON.stringify({ anon_id: anonId, name, type: kind, ...p }),
+      body: JSON.stringify({ anon_id: anonId, name, type: kind, ...coarse(p) }),
     });
     setBusy(false);
     if (r.ok) onAdded(await r.json()); else setErr(errMsg(t, await r.json()));

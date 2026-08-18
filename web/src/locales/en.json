@@ -455,8 +455,19 @@
   "seoDesc": "Anonymous, tamper-evident check-ins for refugees: no names, no papers. A hash-chained record of where people are and how long they wait, verifiable by anyone.",
   "e_case_erased": "You erased this case, so nothing more can be added to it. Its history stays verifiable, but it is closed.",
   "doc9Title": "Before you add a paper",
-  "doc9Body": "A decision or summons usually says something about your origin, religion or health. That is especially protected data, so we ask you clearly first: photos are encrypted with a key that belongs to your case alone. Only you, and anyone you give a share code to, can open them. If you delete your data, the key is destroyed and the photos can never be read again.",
-  "doc9Note": "Adding papers is your choice. Your case works without them.",
+  "doc9Body": "A decision or a summons usually says something about where you come from, your religion, your politics or your health. European law calls that especially protected data and asks us to get your clear agreement first, separately from everything else. So read this before you take the photo.",
+  "doc9Note": "Adding papers is your choice. Your case, your check-ins and your proof all work without them.",
   "doc9Agree": "I understand — let me add it",
-  "doc9More": "Read the details"
+  "doc9More": "Read the details in the privacy notice",
+  "doc9Kicker": "Especially protected data — Art. 9 GDPR",
+  "doc9Fact1": "The photo is encrypted with a key that belongs to your case alone. Nobody can open it with another case's key.",
+  "doc9Fact2": "Only you, and anyone you give a share code to, can open it. Share codes expire, you see every access, and you can revoke them.",
+  "doc9Fact3": "If you erase your data, the key is destroyed and the photo can never be read again — not by us, not by anyone asking us.",
+  "doc9Limit": "This is not end-to-end encryption: whoever controls the running server could read along. Please do not add passports, ID cards, health records or photos of people. Add nothing you could not risk becoming known.",
+  "doc9Skip": "Not now",
+  "doc9Given": "You agreed that papers may be added to this case.",
+  "doc9Review": "Read again or withdraw",
+  "doc9ReviewTitle": "What you agreed to",
+  "doc9Withdraw": "Withdraw agreement",
+  "doc9WithdrawConfirm": "Withdraw your agreement? The upload button disappears until you agree again. Papers you already added stay — to remove those, erase your data."
 }

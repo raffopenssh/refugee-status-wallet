@@ -455,8 +455,19 @@
   "seoDesc": "Anonyme, manipulationssichere Einträge: keine Namen oder Papiere. Eine Hash-Kette erfasst, wo Geflüchtete sind und wie lange sie warten – öffentlich überprüfbar.",
   "e_case_erased": "Du hast diesen Fall gelöscht, daher kann nichts mehr hinzugefügt werden. Der Verlauf bleibt überprüfbar, aber der Fall ist geschlossen.",
   "doc9Title": "Bevor du ein Dokument hinzufügst",
-  "doc9Body": "Ein Bescheid oder eine Vorladung enthält meist Angaben zu deiner Herkunft, Religion oder Gesundheit. Diese Daten sind besonders geschützt, deshalb fragen wir dich vorher ausdrücklich: Fotos werden mit einem Schlüssel verschlüsselt, der nur zu deinem Fall gehört. Nur du und alle, denen du einen Freigabecode gibst, können sie öffnen. Wenn du deine Daten löschst, wird der Schlüssel zerstört und die Fotos können nie wieder gelesen werden.",
-  "doc9Note": "Du entscheidest, ob du Dokumente hinzufügst. Dein Fall funktioniert auch ohne sie.",
+  "doc9Body": "Ein Bescheid oder eine Ladung sagt meist etwas über deine Herkunft, deine Religion, deine politische Haltung oder deine Gesundheit. Das europäische Recht nennt das besonders geschützte Daten und verlangt dafür deine ausdrückliche Zustimmung, getrennt von allem anderen. Lies das also, bevor du das Foto machst.",
+  "doc9Note": "Ob du Dokumente hinzufügst, entscheidest du. Fall, Check-ins und Nachweis funktionieren auch ohne.",
   "doc9Agree": "Ich verstehe — Dokument hinzufügen",
-  "doc9More": "Details lesen"
+  "doc9More": "Details in der Datenschutzerklärung lesen",
+  "doc9Kicker": "Besonders geschützte Daten — Art. 9 DSGVO",
+  "doc9Fact1": "Das Foto wird mit einem Schlüssel verschlüsselt, der nur zu deinem Fall gehört. Mit dem Schlüssel eines anderen Falls lässt es sich nicht öffnen.",
+  "doc9Fact2": "Öffnen können es nur du und alle, denen du einen Freigabecode gibst. Freigabecodes laufen ab, du siehst jeden Zugriff, und du kannst sie widerrufen.",
+  "doc9Fact3": "Wenn du deine Daten löschst, wird der Schlüssel vernichtet und das Foto ist nie wieder lesbar — auch nicht für uns und für niemanden, der uns danach fragt.",
+  "doc9Limit": "Das ist keine Ende-zu-Ende-Verschlüsselung: Wer den laufenden Server kontrolliert, könnte mitlesen. Bitte lade keine Pässe, Ausweise, Gesundheitsunterlagen und keine Fotos von Personen hoch. Lade nichts hoch, dessen Bekanntwerden du nicht riskieren kannst.",
+  "doc9Skip": "Jetzt nicht",
+  "doc9Given": "Du hast zugestimmt, dass Dokumente zu diesem Fall hinzugefügt werden dürfen.",
+  "doc9Review": "Nochmal lesen oder widerrufen",
+  "doc9ReviewTitle": "Wozu du zugestimmt hast",
+  "doc9Withdraw": "Zustimmung widerrufen",
+  "doc9WithdrawConfirm": "Zustimmung widerrufen? Die Upload-Schaltfläche verschwindet, bis du erneut zustimmst. Bereits hinzugefügte Dokumente bleiben — um die zu entfernen, lösche deine Daten."
 }

@@ -455,8 +455,19 @@
   "seoDesc": "Mülteciler için anonim, değişiklikleri belli olan kayıtlar: ad ve belge yok. Konum ve bekleme süresi karma zinciriyle kaydedilir; herkes doğrulayabilir.",
   "e_case_erased": "Bu vakayı sildin, bu yüzden artık hiçbir şey eklenemez. Geçmişi yine de doğrulanabilir, ancak vaka kapanmıştır.",
   "doc9Title": "Bir belge eklemeden önce",
-  "doc9Body": "Bir karar veya celp kâğıdında genellikle kökenin, dinin veya sağlığınla ilgili bilgiler bulunur. Bunlar özel olarak korunan verilerdir, bu yüzden önce sana açıkça soruyoruz: Fotoğraflar yalnızca dosyana ait bir anahtarla şifrelenir. Yalnızca sen ve paylaşım kodu verdiğin kişiler onları açabilir. Verilerini silersen anahtar yok edilir ve fotoğraflar bir daha asla okunamaz.",
-  "doc9Note": "Belge eklemek senin seçimin. Dosyan belgeler olmadan da çalışır.",
-  "doc9Agree": "Anladım — ekleyeyim",
-  "doc9More": "Ayrıntıları oku"
+  "doc9Body": "Bir karar veya çağrı belgesi genellikle nereden geldiğin, dinin, siyasi görüşlerin veya sağlığın hakkında bilgi verir. Avrupa yasaları bunlara özel olarak korunan veriler der ve başka her şeyden ayrı olarak önce açıkça onay vermeni ister. Bu yüzden fotoğrafı çekmeden önce bunu oku.",
+  "doc9Note": "Belge eklemek senin seçimin. Dosyan, check-inlerin ve kanıtın onlar olmadan da çalışır.",
+  "doc9Agree": "Anladım — belgeyi ekle",
+  "doc9More": "Ayrıntıları gizlilik bildiriminde oku",
+  "doc9Kicker": "Özel korunan veriler — GDPR Madde 9",
+  "doc9Fact1": "Fotoğraf yalnızca senin dosyana ait bir anahtarla şifrelenir. Başka bir dosyanın anahtarıyla açılamaz.",
+  "doc9Fact2": "Fotoğrafı yalnızca sen ve paylaşım kodu verdiğin kişiler açabilir. Paylaşım kodlarının süresi dolar, her erişimi görürsün ve kodları iptal edebilirsin.",
+  "doc9Fact3": "Verilerini silersen anahtar yok edilir ve fotoğraf bir daha asla okunamaz — biz de, bizden isteyen hiç kimse de okuyamaz.",
+  "doc9Limit": "Bu uçtan uca şifreleme değildir: Çalışan sunucuyu kontrol eden kişi içeriği okuyabilir. Lütfen pasaport, kimlik kartı, sağlık kaydı veya kişilerin fotoğraflarını ekleme. Bilinmesini göze alamayacağın hiçbir şeyi ekleme.",
+  "doc9Skip": "Şimdi değil",
+  "doc9Given": "Bu dosyaya belge eklenmesine onay verdin.",
+  "doc9Review": "Yeniden oku veya geri çek",
+  "doc9ReviewTitle": "Neye onay verdin",
+  "doc9Withdraw": "Onayı geri çek",
+  "doc9WithdrawConfirm": "Onayını geri çekmek istiyor musun? Yeniden onay verene kadar yükleme düğmesi kaybolur. Daha önce eklediğin belgeler kalır — onları kaldırmak için verilerini sil."
 }

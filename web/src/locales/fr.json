@@ -455,8 +455,19 @@
   "seoDesc": "Enregistrements anonymes et inviolables pour les réfugiés : ni noms ni papiers. Registre chaîné par hachage des lieux et temps d’attente, vérifiable par tous.",
   "e_case_erased": "Tu as effacé ce dossier, donc plus rien ne peut y être ajouté. Son historique reste vérifiable, mais il est clos.",
   "doc9Title": "Avant d’ajouter un document",
-  "doc9Body": "Une décision ou une convocation indique généralement quelque chose sur ton origine, ta religion ou ta santé. Ce sont des données particulièrement protégées, alors nous te le demandons clairement d’abord : les photos sont chiffrées avec une clé qui appartient uniquement à ton dossier. Seuls toi et les personnes à qui tu donnes un code de partage peuvent les ouvrir. Si tu supprimes tes données, la clé est détruite et les photos ne pourront plus jamais être lues.",
-  "doc9Note": "C’est toi qui choisis d’ajouter des documents. Ton dossier fonctionne sans eux.",
-  "doc9Agree": "J’ai compris — je l’ajoute",
-  "doc9More": "Lire les détails"
+  "doc9Body": "Une décision ou une convocation indique souvent ton origine, ta religion, tes opinions politiques ou ta santé. Le droit européen considère ces informations comme particulièrement protégées et nous demande d’abord ton accord clair, séparément de tout le reste. Lis ceci avant de prendre la photo.",
+  "doc9Note": "C’est toi qui décides si tu ajoutes des documents. Ton dossier, tes check-ins et ta preuve fonctionnent aussi sans eux.",
+  "doc9Agree": "J’ai compris — ajouter",
+  "doc9More": "Lire les détails sur la confidentialité",
+  "doc9Kicker": "Données très protégées — Art. 9 RGPD",
+  "doc9Fact1": "La photo est chiffrée avec une clé propre à ton dossier. Personne ne peut l’ouvrir avec la clé d’un autre dossier.",
+  "doc9Fact2": "Seuls toi et les personnes à qui tu donnes un code de partage pouvez l’ouvrir. Ces codes expirent, tu vois chaque accès et tu peux les désactiver.",
+  "doc9Fact3": "Si tu supprimes tes données, la clé est détruite et la photo ne pourra plus jamais être lue — ni par nous, ni par une personne qui nous le demande.",
+  "doc9Limit": "Ce chiffrement n’est pas de bout en bout : la personne qui contrôle le serveur pourrait lire les données. N’ajoute pas de passeport, de carte d’identité, de dossier médical ni de photo de personnes. N’ajoute rien si tu ne peux pas prendre le risque que cela soit connu.",
+  "doc9Skip": "Pas maintenant",
+  "doc9Given": "Tu as accepté que des documents soient ajoutés à ce dossier.",
+  "doc9Review": "Relire ou retirer l’accord",
+  "doc9ReviewTitle": "Ce que tu as accepté",
+  "doc9Withdraw": "Retirer mon accord",
+  "doc9WithdrawConfirm": "Retirer ton accord ? Le bouton d’ajout disparaîtra jusqu’à ce que tu acceptes de nouveau. Les documents déjà ajoutés resteront — pour les retirer, supprime tes données."
 }

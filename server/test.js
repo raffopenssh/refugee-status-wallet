@@ -896,6 +896,95 @@ test('every language file is complete and actually translated', async () => {
   }
 });
 
+// The privacy notice promises "no referrer, to anyone" and a strict policy on
+// what a browser may load. Those promises are headers, and a header is the
+// easiest thing in a codebase to lose in a refactor without anybody noticing.
+test('every response carries the privacy headers the notice promises', async () => {
+  for (const path of ['/api/public', '/api/stats', '/api/audit/RS-XXXX-XXXX']) {
+    const r = await fetch(B + path);
+    assert.strictEqual(r.headers.get('referrer-policy'), 'no-referrer', `${path}: no referrer`);
+    assert.strictEqual(r.headers.get('x-content-type-options'), 'nosniff', `${path}: no sniffing`);
+    assert.match(r.headers.get('content-security-policy') || '', /default-src 'none'/, `${path}: inert`);
+    assert.match(r.headers.get('content-security-policy') || '', /sandbox/, `${path}: sandboxed`);
+    // A version banner tells a scanner which CVE to try and tells a user nothing.
+    assert.strictEqual(r.headers.get('x-powered-by'), null, `${path}: no server banner`);
+  }
+});
+
+test('private responses are never cacheable, public reads are', async () => {
+  const a = await register();
+  const priv = await fetch(`${B}/api/me/case`, { headers: { 'X-Case-Token': a.token } });
+  assert.strictEqual(priv.headers.get('cache-control'), 'no-store',
+    'a case must not sit in an intermediary cache');
+  const pub = await fetch(`${B}/api/public`);
+  assert.match(pub.headers.get('cache-control') || '', /public/,
+    'the anonymous table is meant to be cached');
+  // The distinction has to be structural, not a per-route habit: a new private
+  // endpoint must be no-store because it was not named, not because someone
+  // remembered.
+  const appts = await fetch(`${B}/api/me/appointments`, { headers: { 'X-Case-Token': a.token } });
+  assert.strictEqual(appts.headers.get('cache-control'), 'no-store');
+});
+
+// A file name and a MIME type come from a phone's file picker, i.e. from the
+// network. Echoing them back unchanged is how "someone uploaded a photo" turns
+// into "someone ran HTML on our origin", in the browser of an NGO holding a
+// share code.
+test('a document is served inert, whatever it claims to be', async () => {
+  const a = await register();
+  const H = { 'X-Case-Token': a.token };
+  await post('/api/document', {
+    anon_id: a.anon_id,
+    name: 'evil"; drop\r\nX-Injected: yes\r\n\u00e4öü.html',
+    mime: 'text/html',
+    data: Buffer.from('<script>alert(1)</script>').toString('base64'),
+  }, H);
+  const hist = await j(await fetch(`${B}/api/me/case`, { headers: H }));
+  const doc = hist.events.find(e => e.kind === 'document');
+  const r = await fetch(`${B}/api/case/${a.anon_id}/doc/${doc.seq}`, { headers: H });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.headers.get('content-type'), 'application/octet-stream',
+    'an unexpected type is served as an opaque download, never as text/html');
+  const cd = r.headers.get('content-disposition');
+  assert.match(cd, /^attachment;/, 'always an attachment');
+  assert.ok(!/\r|\n/.test(cd), 'no header injection through the file name');
+  // The name is still *in* the header, percent-encoded inside filename* -- that
+  // is fine and correct. What must not exist is a header of its own.
+  assert.strictEqual(r.headers.get('x-injected'), null, 'the injected header did not appear');
+  assert.match(cd, /filename\*=UTF-8''/, 'the real name survives, percent-encoded');
+  assert.match(r.headers.get('content-security-policy') || '', /sandbox/);
+  // A real photo keeps its type, so a phone can preview it.
+  await post('/api/document', {
+    anon_id: a.anon_id, name: 'bescheid.jpg', mime: 'image/jpeg; charset=binary',
+    data: Buffer.from('jpegbytes').toString('base64'),
+  }, H);
+  const h2 = await j(await fetch(`${B}/api/me/case`, { headers: H }));
+  const jpg = h2.events.filter(e => e.kind === 'document').pop();
+  const r2 = await fetch(`${B}/api/case/${a.anon_id}/doc/${jpg.seq}`, { headers: H });
+  assert.strictEqual(r2.headers.get('content-type'), 'image/jpeg');
+});
+
+// The Art. 9 gate is the one bit of UI with a legal obligation behind it: it has
+// to be readable in the language the person actually reads, or it is not
+// informed consent. (Whether it is *shown* is App.tsx's job; that it exists to
+// show is this file's.)
+test('the Art. 9 consent notice exists in every language', async () => {
+  const dir = new URL('../web/src/locales/', import.meta.url);
+  const load = f => JSON.parse(readFileSync(new URL(f, dir), 'utf8'));
+  const en = load('en.json');
+  const keys = Object.keys(en).filter(k => k.startsWith('doc9'));
+  assert.ok(keys.length >= 16, 'the notice is more than a title and a button');
+  for (const f of readdirSync(dir)) {
+    const t = load(f);
+    for (const k of keys) {
+      assert.ok(typeof t[k] === 'string' && t[k].trim(), `${f}: ${k} is missing`);
+      if (f !== 'en.json') assert.notStrictEqual(t[k], en[k], `${f}: ${k} is still English`);
+    }
+    // The three facts a person needs to decide, plus the limit, plus a way out.
+    assert.ok(t.doc9Withdraw && t.doc9Review, `${f}: consent must be withdrawable`);
+  }
+});
+
 // must run last: exhausts the per-IP registration limit (RS_REG_LIMIT=100)
 test('register is rate-limited per IP', async () => {
   let got429 = false;

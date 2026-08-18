@@ -6,7 +6,7 @@
 // Bumped when caching behaviour changes: activate() deletes every cache whose
 // name does not start with VERSION, so old entries -- including any URL cached
 // with a credential in its query string before that was forbidden -- are dropped.
-const VERSION = 'rs-v2';
+const VERSION = 'rs-v3';
 const API_CACHE = `${VERSION}-api`;
 const SHELL_CACHE = `${VERSION}-shell`;
 
@@ -42,7 +42,14 @@ self.addEventListener('fetch', (e) => {
     e.respondWith((async () => {
       try {
         const r = await fetch(e.request);
-        if (r.ok && !isPrivate) (await caches.open(API_CACHE)).put(e.request, r.clone());
+        // Two independent reasons not to keep a copy: the request carried a
+        // credential (checked above, on the request we sent), or the server said
+        // no-store (checked here, on what came back). Cache Storage does not
+        // honour Cache-Control by itself, so the second check has to be explicit
+        // -- and it means a newly added private endpoint is safe here without
+        // anyone remembering to edit this file.
+        const noStore = /no-store/i.test(r.headers.get('Cache-Control') || '');
+        if (r.ok && !isPrivate && !noStore) (await caches.open(API_CACHE)).put(e.request, r.clone());
         return r;
       } catch {
         const hit = await caches.match(e.request);

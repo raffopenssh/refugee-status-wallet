@@ -6,6 +6,13 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="alternate icon" href="/favicon.ico" sizes="64x64 48x48 32x32 16x16" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- A fragment is never sent as a referrer, and credentials live in the
+         fragment now (src/link.ts) -- but older printed stickers still carry
+         ?rejoin= in the query string, and "this browser was on
+         refugeestatus.eu" is itself a disclosure for our users. So: never send
+         a referrer, to anyone. The real header is set in vite.config.ts; this
+         is the fallback for a static host that ignores it. -->
+    <meta name="referrer" content="no-referrer" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#0a7d5f" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />

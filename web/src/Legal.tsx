@@ -106,19 +106,31 @@ function Datenschutz() {
       <p>Der Schalter „Meinen Standort verwenden“ (Voreinstellung „ein“, jederzeit umschaltbar)
         bedeutet daher: <i>auf diesem Gerät</i> die Einrichtung selbst ausfüllen. Ist er aus,
         wählen Sie die Einrichtung aus einer Liste; der Check-in zählt unverändert.</p>
-      <p><b>Dokumente: ausdrückliche Einwilligung vor dem ersten Upload.</b> Ein Bescheid oder
-        eine Ladung lässt regelmäßig auf Herkunft, Religion, politische Haltung oder Gesundheit
-        schließen und fällt damit unter Art. 9 Abs. 1 DSGVO. Deshalb steht vor dem ersten
-        Dokument-Upload eines Falles keine Schaltfläche, sondern ein Hinweis in einfacher
-        Sprache: was diese Kategorie ist, dass die Fotos fallweise einzeln verschlüsselt werden,
-        wer sie öffnen kann und dass eine Löschung den Schlüssel vernichtet. Erst danach
-        erscheint die Upload-Schaltfläche (Art. 9 Abs. 2 lit. a DSGVO). Der Hinweis ist
-        kein Haken unter einem Feld: „ausdrücklich“ heißt, dass er gelesen werden kann. Dass Sie
-        ihn bestätigt haben, wird <b>nur auf Ihrem Gerät</b> vermerkt und nicht bei uns
-        gespeichert — die Einwilligung ergibt sich aus dem Hinweis und dem Upload selbst, und ein
+      <p id="daten-3-1-art9"><b>Dokumente: ausdrückliche Einwilligung vor dem ersten Upload.</b> Ein
+        Bescheid oder eine Ladung lässt regelmäßig auf Herkunft, Religion, politische Haltung
+        oder Gesundheit schließen und fällt damit unter Art. 9 Abs. 1 DSGVO. Deshalb steht vor
+        dem ersten Dokument-Upload eines Falles keine Schaltfläche, sondern ein Hinweis in
+        einfacher Sprache — in allen Sprachen der Anwendung, nicht nur auf dieser Seite. Er
+        benennt genau drei Dinge, weil an ihnen die Entscheidung hängt: dass das Foto mit einem
+        Schlüssel verschlüsselt wird, der nur zu diesem Fall gehört; dass es außer Ihnen nur
+        öffnen kann, wem Sie einen Freigabecode geben; und dass eine Löschung den Schlüssel
+        vernichtet, wodurch das Foto endgültig unlesbar wird. Ebenso ausdrücklich nennt er die
+        Grenze — keine Ende-zu-Ende-Verschlüsselung (3.6) — und die Bitte, keine Pässe, Ausweise,
+        Gesundheitsunterlagen und keine Fotos von Personen hochzuladen. Erst nach der Zustimmung
+        erscheint die Upload-Schaltfläche (Art. 9 Abs. 2 lit. a DSGVO); „Jetzt nicht“ ist ein
+        gleichwertiger, gleich sichtbarer Weg zurück.</p>
+      <p>Der Hinweis ist bewusst <b>kein Haken unter einem Feld</b>: „ausdrücklich“ heißt, dass
+        er gelesen werden konnte. Er bleibt außerdem <b>abrufbar und widerruflich</b>: Über der
+        Upload-Schaltfläche steht dauerhaft, dass Sie zugestimmt haben, mit einem Link „Nochmal
+        lesen oder widerrufen“. Ein Widerruf entfernt die Upload-Möglichkeit sofort wieder und
+        wirkt für die Zukunft; bereits hochgeladene Dokumente verschwinden dadurch nicht — dafür
+        ist die Löschung nach Abschnitt 5 der Weg, und der Hinweis sagt das auch so. Dass Sie
+        zugestimmt haben, wird <b>nur auf Ihrem Gerät</b> vermerkt und nicht bei uns gespeichert:
+        Die Einwilligung ergibt sich aus dem Hinweis und dem Upload selbst, und ein
         Serverprotokoll „hat den Art.-9-Hinweis akzeptiert“ wäre genau eine weitere
-        personenbezogene Aufzeichnung, die wir vermeiden. Uploads sind freiwillig; der Fall
-        funktioniert ohne Dokumente.</p>
+        personenbezogene Aufzeichnung, die wir vermeiden. Aus demselben Grund wird der Vermerk
+        bei einer Löschung mit den übrigen Gerätedaten entfernt (Abschnitt 4) — ein neuer Fall
+        wird erneut gefragt. Uploads sind freiwillig; der Fall funktioniert ohne Dokumente.</p>
       <p><b>Die einzige Ausnahme, und sie ist Ihre Entscheidung.</b> Wer an einem Ort festgehalten
         wird, der im Verzeichnis fehlt, kann diese Einrichtung <i>vorschlagen</i> (und eine
         vorgeschlagene bestätigen). Dabei wird eine auf etwa 110 m gerundete Position
@@ -155,6 +167,38 @@ function Datenschutz() {
         Reverse-Proxys können systembedingt kurzzeitig technische Verbindungsdaten anfallen, auf
         die wir keinen Einfluss haben; Rechtsgrundlage insoweit Art. 6 Abs. 1 lit. f DSGVO
         (Betriebssicherheit).</p>
+      <p><b>Kein Referrer — auch nicht an Dritte.</b> Standardmäßig teilen Browser bei jedem
+        Klick und bei jeder Anfrage mit, von welcher Seite sie kommen (Header{' '}
+        <span className="mono">Referer</span>). Diese Anwendung schaltet das vollständig ab
+        (<span className="mono">Referrer-Policy: no-referrer</span>, zusätzlich als{' '}
+        <span className="mono">&lt;meta name="referrer"&gt;</span> im HTML, damit die Zusage auch
+        dann gilt, wenn die Dateien einmal von einem anderen Server ausgeliefert werden). Das hat
+        zwei Gründe. Erstens würde bei älteren Links und bereits gedruckten Aufklebern, die einen
+        Wiedereinstiegs­schlüssel noch als Abfrageparameter enthalten (4.2), die vollständige
+        Adresse samt Schlüssel im Referrer stehen. Zweitens ist schon die Angabe „kommt von
+        refugeestatus.eu“ für unsere Zielgruppe eine Information, die niemand sonst braucht:
+        Klickt jemand hier auf die Website einer Rechtsberatung, erfährt diese Website nicht,
+        woher der Klick kam.</p>
+      <p><b>Was der Browser laden darf (Content-Security-Policy).</b> Auf dem Gerät liegen der
+        Zugangs-Token und geöffnete Dokumente; ein einziges eingeschleustes Skript wäre daher
+        gleichbedeutend mit dem Verlust des Falles. Die Anwendung sendet deshalb eine strikte
+        Content-Security-Policy: Skripte, Stile, Bilder und Verbindungen ausschließlich von
+        dieser Herkunft (<span className="mono">'self'</span>), keine Plugins, kein Einbetten in
+        fremde Seiten (<span className="mono">frame-ancestors 'none'</span>), keine Formularziele
+        (<span className="mono">form-action 'none'</span>). Das ist ohne Funktionsverlust
+        möglich, weil die Anwendung <b>von niemandem etwas nachlädt</b>: keine Schriftarten, kein
+        CDN, keine Analyse-Skripte, keine Karten, keine externen Bilder, keine eingebetteten
+        Inhalte Dritter. Antworten der Programmierschnittstelle erhalten zusätzlich{' '}
+        <span className="mono">default-src 'none'; sandbox</span>, private Antworten außerdem{' '}
+        <span className="mono">Cache-Control: no-store</span>, damit kein zwischengeschalteter
+        Cache eine Kopie behält; nur die anonymen, ohnehin öffentlichen Abfragen sind kurz
+        zwischenspeicherbar. Heruntergeladene Dokumente werden nur mit geprüftem Dateityp und
+        ohne interpretierbaren Dateinamen ausgeliefert, damit ein hochgeladenes Foto nicht als
+        Programmcode im Browser einer Beratungsstelle ausgeführt werden kann. Sensoren sind auf
+        das Nötige beschränkt (<span className="mono">Permissions-Policy</span>): Kamera und
+        Standort nur für diese Seite selbst — beides ausschließlich auf dem Gerät, siehe 3.1 —,
+        Mikrofon und Bezahlung gar nicht. Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO in
+        Verbindung mit Art. 32 DSGVO (Sicherheit der Verarbeitung).</p>
       <p id="daten-3-5"><b>3.5 Missbrauchsabwehr (Anti-Sybil).</b> Damit nicht eine einzelne Person hunderte
         Scheinfälle anlegen und die öffentlichen Zahlen verfälschen kann, verlangt jede
         Registrierung einen Rechennachweis (Proof of Work) des Browsers. Dessen Schwierigkeit
@@ -173,7 +217,7 @@ function Datenschutz() {
         Anker dient ausschließlich der Preisbildung des Rechennachweises, nicht der
         Wiedererkennung von Personen. Ergänzend werden auffällige Muster automatisiert
         markiert: viele neue Fälle aus einem Netz am selben Tag ohne eigenständige Aktivität, oder
-        mehrere junge Fälle, die im selben Zehn-Minuten-Fenster in <i>derselben Einrichtung</i>
+        mehrere junge Fälle, die im selben Zehn-Minuten-Fenster in <i>derselben Einrichtung</i>{' '}
         einchecken. Die zweite Prüfung verwendet dazu die <b>Einrichtung</b>, die in der
         öffentlichen Falltabelle ohnehin sichtbar ist; sie greift also auf keine Angabe zu, die
         nicht bereits öffentlich ist, und sie benötigt keine Koordinaten. Der früher dafür
@@ -212,16 +256,19 @@ function Datenschutz() {
         Analyse-Cookies, keine von Dritten. Es gibt daher auch keinen Cookie-Banner, und es
         besteht nichts, dem Sie zustimmen oder widersprechen müssten. Ein Cookie würde bei
         jeder einzelnen Anfrage automatisch mitgesendet; genau das wollen wir nicht.</p>
-      <p>Stattdessen bleibt alles, was Ihr Gerät sich merken muss, <b>auf dem Gerät</b>
+      <p>Stattdessen bleibt alles, was Ihr Gerät sich merken muss, <b>auf dem Gerät</b>{' '}
         (localStorage/sessionStorage) und wird nur dann mitgeschickt, wenn es für eine
         bestimmte Anfrage gebraucht wird: anonyme ID und Zugangs-Token, der QR-/Wiedereinstiegs­schlüssel,
-        Ihre Sprachwahl, der Standort-Schalter, die Warteschlange für Offline-Check-ins sowie der
-        unter 3.5 beschriebene Geräte-Anker. Das Löschen der Website-Daten im Browser
+        Ihre Sprachwahl, der Standort-Schalter, die Warteschlange für Offline-Check-ins, der
+        Vermerk über die Dokument-Einwilligung (3.1) sowie der unter 3.5 beschriebene
+        Geräte-Anker. Der Einwilligungsvermerk ist ein einzelnes Ja/Nein und wird nie an uns
+        gesendet — er entscheidet nur, ob dieses Gerät die Upload-Schaltfläche zeigt. Das Löschen der Website-Daten im Browser
         entfernt all das restlos; ohne QR-Code und PIN ist der Fall dann allerdings auch für
         Sie nicht mehr erreichbar (Abschnitt 6). Auch die Löschung nach Abschnitt 5 räumt
         dieses Gerät mit auf: Zugangs-Token, ID, Wiedereinstiegs­schlüssel, die Warteschlange
-        offener Offline-Check-ins (die Notizen im Klartext enthalten kann) sowie alle
-        zwischengespeicherten Serverantworten werden gelöscht. Es wäre sinnlos, den Schlüssel auf
+        offener Offline-Check-ins (die Notizen im Klartext enthalten kann), der Vermerk über die
+        Dokument-Einwilligung (3.1) sowie alle zwischengespeicherten Serverantworten werden
+        gelöscht. Es wäre sinnlos, den Schlüssel auf
         dem Server zu vernichten und die empfindlichste Kopie auf dem Telefon liegen zu lassen.</p>
       <p id="daten-4-2"><b>Geheimnisse stehen nicht in der Adresse.</b> Wiedereinstiegs­schlüssel,
         Einladungs­schlüssel und Freigabecodes werden im <i>Fragment</i> eines Links übergeben
@@ -258,7 +305,7 @@ function Datenschutz() {
         statt einer stillen Lücke.</p>
       <p><b>Nachweis der Löschung.</b> Nach der Löschung erhalten Sie eine Bestätigung mit Datum
         und Umfang (wie viele Einträge, Dokumente, Termine, widerrufene Freigaben). Dieselbe
-        Bestätigung ist dauerhaft unter <span className="mono">/api/erasure/&lt;ID&gt;</span>
+        Bestätigung ist dauerhaft unter <span className="mono">/api/erasure/&lt;ID&gt;</span>{' '}
         abrufbar und enthält eine maschinell geprüfte Aussage darüber, dass der Schlüssel
         vernichtet ist und keine privaten Felder verblieben sind. Sie können damit gegenüber
         Dritten belegen, dass gelöscht wurde; die Bestätigung selbst enthält keine

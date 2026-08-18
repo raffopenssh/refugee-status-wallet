@@ -165,14 +165,54 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   `device_anchor`) — never `localStorage.clear()`, and each survivor is justified
   in a comment there. `anonId` stays in memory only, so the receipt can still name
   the case.
-- **Art. 9 consent gate before the first document** (`consent9` block in the docs
-  view, `doc9*` keys in all 14 locales): a photographed decision or summons is
-  special-category data, so the upload button is *replaced* by a plain-language
-  notice until the person accepts (`localStorage.doc_consent`, cleared by
-  `wipeLocal`). Not a checkbox under the button — the point of "explicit" is that
-  it was read. Deliberately **not** recorded server-side: consent is demonstrable
-  from the gate plus the act, and logging "accepted the Art. 9 notice" would be a
-  new record about a person we otherwise avoid making.
+- **Art. 9 consent gate before the first document** (`Consent9` / `Consent9Line`
+  in `App.tsx`, `doc9*` keys in all 14 locales): a photographed decision or
+  summons is special-category data, so the upload control is *replaced* by a
+  plain-language notice until the person answers it (`localStorage.doc_consent`,
+  cleared by `wipeLocal`). Not a checkbox under the button — the point of
+  "explicit" is that it was read. The notice states exactly the three facts the
+  decision hangs on (per-case key; only the owner and share-code holders; erasure
+  destroys the key), then the limit (not end-to-end; no passports/IDs/health
+  records/photos of people) in its own tinted row, then two **equal** exits —
+  "Not now" is a normal outcome, not a grey afterthought. Accepting moves focus
+  to the picker (`pickRef`), because the control the notice just promised is
+  somewhere else on the screen.
+  It stays **re-readable and withdrawable**: `Consent9Line` sits above the
+  upload button with "read again or withdraw", which reopens the same component
+  in `review` mode (`danger` withdraw + confirm). Withdrawal restores the gate
+  and works forward only — already-uploaded documents go via erasure, and the
+  confirm text says so. Deliberately **not** recorded server-side: consent is
+  demonstrable from the gate plus the act, and logging "accepted the Art. 9
+  notice" would be a new record about a person we otherwise avoid making. The
+  server test `the Art. 9 consent notice exists in every language` keeps the
+  notice from silently falling back to English, which would not be informed
+  consent.
+- **Security/privacy headers** are part of the product, not ops trivia, and the
+  privacy notice promises them (3.4):
+  - `Referrer-Policy: no-referrer` **everywhere** (`server/index.js` middleware,
+    `vite.config.ts` for dev *and* `preview`, plus `<meta name="referrer">` in
+    `index.html` so it survives a dumb static host). Credentials ride in the
+    fragment now, but old printed stickers still carry `?rejoin=` — and "came
+    from refugeestatus.eu" is itself a disclosure for these users.
+  - **CSP**: the app policy lives in `vite.config.ts` (`csp(dev)`) and is baked
+    into the built HTML by the `cspMeta()` plugin. It can be strict because the
+    app loads *nothing* external — no fonts, CDN, analytics, maps, iframes. Do
+    not add an external resource without changing this policy deliberately;
+    `'unsafe-inline'` for styles is React's `style={{}}` and is the one known
+    hole. API responses get `default-src 'none'; sandbox` — a JSON body or a
+    decrypted document must be inert if opened as a page.
+  - **Caching**: every API response is `no-store` except an explicit prefix list
+    (`PUBLIC_CACHEABLE`) of the anonymous reads. New private endpoints are safe
+    by default because they were not named.
+  - **Documents are served defensively**: `safeMime()` allows only image/PDF/text
+    (anything else becomes `application/octet-stream`) and `contentDisposition()`
+    strips CR/LF/path separators and percent-encodes via RFC 6266 `filename*`.
+    A file name and MIME type come from a phone's file picker, i.e. from the
+    network, and the reader may be an NGO with a share code.
+  - `Permissions-Policy` grants only `geolocation`/`camera` to self (both used
+    on-device) and denies the rest. Tests: `every response carries the privacy
+    headers the notice promises`, `private responses are never cacheable, public
+    reads are`, `a document is served inert, whatever it claims to be`.
 - **Erasure** (`POST /api/erase`) blanks lat/lon/note/doc_* on every event,
   **deletes appointments** (their titles are free text people typed), revokes all
   share codes and cuts family links. Anything added later that stores user prose

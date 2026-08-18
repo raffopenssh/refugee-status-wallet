@@ -402,6 +402,103 @@ function ChevIcon() { return <svg width="18" height="18" {...svgProps}><path d="
 function KeyIcon() { return <svg width="20" height="20" {...svgProps}><circle cx="8" cy="15" r="4.2" /><path d="M11 12l8.5-8.5M16.5 6.5l2 2M14.5 8.5l2 2" /></svg>; }
 function CameraIcon() { return <svg width="18" height="18" {...svgProps}><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.2-2h6l1.2 2h1.8A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z" /><circle cx="12" cy="13" r="3.4" /></svg>; }
 function BackIcon() { return <svg width="16" height="16" {...svgProps}><path d="M15 5l-7 7 7 7" /></svg>; }
+function LockIcon() { return <svg width="18" height="18" {...svgProps}><rect x="4.5" y="10" width="15" height="10" rx="2.4" /><path d="M8.2 10V7.6a3.8 3.8 0 0 1 7.6 0V10" /></svg>; }
+function EyeIcon() { return <svg width="18" height="18" {...svgProps}><path d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="2.6" /></svg>; }
+function TrashIcon() { return <svg width="18" height="18" {...svgProps}><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10.5 10.5v6M13.5 10.5v6" /></svg>; }
+function WarnIcon() { return <svg width="18" height="18" {...svgProps}><path d="M12 4.5l8.5 15h-17z" /><path d="M12 10v4.2M12 17.1v.1" /></svg>; }
+function CheckIcon() { return <svg width="16" height="16" {...svgProps}><path d="M4.5 12.5l5 5 10-11" /></svg>; }
+
+// --- Art. 9 GDPR: the moment before the first document --------------------
+//
+// A photographed decision or summons almost always reveals a special category
+// (origin, religion, political opinion, health, sexual orientation), so it needs
+// *explicit* consent — not the general consent to use the app, and not a
+// checkbox tucked under the button. "Explicit" means the thing could be read, so
+// this replaces the upload control until it is answered, and says the three
+// things that actually decide whether someone should upload: who can open it,
+// that we can technically read it (it is not end-to-end), and that erasure
+// destroys the key. Then the limits we ask people to respect, then two equal
+// exits — refusing is a normal outcome, so it is not a grey link under a green
+// button.
+//
+// The same component is reopened later in `review` mode from the line above the
+// upload button, because a consent that cannot be re-read or withdrawn is not a
+// consent. Withdrawal restores the gate; it cannot unsend what was already
+// uploaded (that is erasure, and the notice says so).
+//
+// Deliberately not recorded on the server. Consent is demonstrable from this
+// gate plus the act of uploading; a row saying "this person accepted the Art. 9
+// notice" would be a new record about someone we otherwise go to some trouble
+// not to record. The acceptance lives only in localStorage, and wipeLocal()
+// drops it with the rest of the case.
+function Consent9({ t, mode, onAccept, onSkip, onWithdraw }: {
+  t: Record<string, string>; mode: 'gate' | 'review';
+  onAccept: () => void; onSkip: () => void; onWithdraw: () => void;
+}) {
+  // Components, not elements: an array of JSX in a list wants keys, and the key
+  // belongs on the <li> that is actually being mapped.
+  const facts: [() => ReactNode, string][] = [
+    [LockIcon, t.doc9Fact1],
+    [EyeIcon, t.doc9Fact2],
+    [TrashIcon, t.doc9Fact3],
+  ];
+  const review = mode === 'review';
+  return (
+    <section className={`consent9${review ? ' c9-review' : ''}`} aria-labelledby="c9-title">
+      <div className="c9-head">
+        <span className="c9-badge" aria-hidden="true"><ShieldIcon /></span>
+        <div className="c9-headtext">
+          <h4 id="c9-title" className="c9-title">{review ? t.doc9ReviewTitle : t.doc9Title}</h4>
+          <p className="c9-kicker">{t.doc9Kicker}</p>
+        </div>
+      </div>
+      <p className="c9-body">{t.doc9Body}</p>
+      <ul className="c9-facts">
+        {facts.map(([Ic, text], i) => (
+          <li key={i} style={{ ['--i' as string]: i }}>
+            <span className="c9-ic" aria-hidden="true"><Ic /></span>
+            <span>{text}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="c9-limit">
+        <span className="c9-ic warn" aria-hidden="true"><WarnIcon /></span>
+        <span>{t.doc9Limit}</span>
+      </p>
+      <p className="hint c9-note">{t.doc9Note}</p>
+      <div className="btnrow c9-actions">
+        {review ? (
+          <>
+            <button className="ghost" onClick={onSkip}>{t.close}</button>
+            <button className="danger" onClick={onWithdraw}>{t.doc9Withdraw}</button>
+          </>
+        ) : (
+          <>
+            <button className="primary" onClick={onAccept}>{t.doc9Agree}</button>
+            <button className="ghost" onClick={onSkip}>{t.doc9Skip}</button>
+          </>
+        )}
+      </div>
+      <p className="c9-more">
+        <a href="#/datenschutz/daten-3-1"
+          onClick={e => { e.preventDefault(); navigate('/datenschutz/daten-3-1-art9'); }}>{t.doc9More}</a>
+      </p>
+    </section>
+  );
+}
+
+// The line that stands where the gate stood, once consent is given: it says what
+// state the case is in and keeps both ways out of it one tap away. Without this,
+// "you can withdraw at any time" would be true only of clearing browser data.
+function Consent9Line({ t, onReview }: { t: Record<string, string>; onReview: () => void }) {
+  return (
+    <p className="c9-line">
+      <span className="c9-line-ok" aria-hidden="true"><CheckIcon /></span>
+      <span>{t.doc9Given}</span>
+      <button className="linkbtn" onClick={onReview}>{t.doc9Review}</button>
+    </p>
+  );
+}
 
 // Automatic language detection, in priority order:
 //   1. ?lang= URL parameter (shareable links)
@@ -1775,24 +1872,39 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
 
   const [docType, setDocType] = useState('bescheid');
   const [uploading, setUploading] = useState(false);
-  // Art. 9 GDPR: a photographed decision or summons almost always reveals a
-  // special category (origin, religion, politics, health, sexual orientation),
-  // so uploading needs *explicit* consent, not the general consent to use the
-  // app. This is that moment, shown once per case before the first document.
-  //
-  // Deliberately not a checkbox buried under the button: the whole point of
-  // "explicit" is that the person has read what the category is and what the
-  // limits are. Deliberately not recorded on the server either -- consent is
-  // demonstrable from the act itself (the upload) plus this gate, and logging
-  // "this person accepted the Art. 9 notice" would create exactly the kind of
-  // extra record about them that this app exists to avoid.
+  // Art. 9 GDPR consent gate (see Consent9 above for why it looks like that).
+  // `docConsent` is the stored answer; `c9open` re-opens the same notice on
+  // demand so it can be re-read and withdrawn. Nothing about either is sent to
+  // the server.
   const [docConsent, setDocConsent] = useState(
     () => localStorage.getItem('doc_consent') === '1');
-  const acceptDocConsent = () => { localStorage.setItem('doc_consent', '1'); setDocConsent(true); };
+  const [c9open, setC9open] = useState(false);
+  const pickRef = useRef<HTMLLabelElement>(null);
+  const acceptDocConsent = () => {
+    localStorage.setItem('doc_consent', '1');
+    setDocConsent(true); setC9open(false);
+    // The next thing to do is now a different control in a different place, so
+    // move the focus to it: with a screen reader or a keyboard, an unannounced
+    // swap is a dead end, and on a phone it is one more thing to hunt for.
+    requestAnimationFrame(() => pickRef.current?.focus());
+  };
+  const withdrawDocConsent = () => {
+    if (!confirm(t.doc9WithdrawConfirm)) return;
+    localStorage.removeItem('doc_consent');
+    setDocConsent(false); setC9open(false); setDocMsg(''); setMsg('');
+  };
 
   const upload = async (f: File) => {
+    // Belt and braces: the picker is not rendered at all without consent, but an
+    // upload path that could ever run without it is the one bug in this file
+    // that would be a legal problem rather than a visual one.
+    if (!docConsent) { setC9open(true); return; }
+    setMsg(''); setDocMsg('');
+    // 5 MB is the server's limit; failing here costs one alert instead of
+    // uploading megabytes over a shared hotspot to be told no.
+    if (f.size > 5 * 1024 * 1024) { setMsg(t.e_max_5mb); return; }
     setUploading(true);
-    try { await sendDoc(f); } finally { setUploading(false); }
+    try { await sendDoc(f); } catch { setMsg(t.e_offline); } finally { setUploading(false); }
   };
   const sendDoc = async (f: File) => {
     const buf = await f.arrayBuffer();
@@ -2056,31 +2168,45 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
       {back}
       <h3>{t.hubDocs}</h3>
       <p className="hint">{tx('uploadDoc')}</p>
-      <label>{t.docType}</label>
-      <select value={docType} onChange={e => setDocType(e.target.value)}>
+      {/* The kind of paper is asked before the consent notice is answered on
+          purpose: it is a harmless dropdown, and having it above means the
+          notice is the last thing between the person and the camera, not a
+          detour they meet after they have already committed. */}
+      <label htmlFor="doc-type">{t.docType}</label>
+      <select id="doc-type" value={docType} onChange={e => setDocType(e.target.value)}>
         {['bescheid', 'ladung', 'verfahrensanordnung', 'zustellung', 'karte', 'sonstiges'].map(d =>
           <option key={d} value={d}>{t['dt_' + d]}</option>)}
       </select>
-      {docConsent ? (
-        /* A bare <input type=file> renders as a tiny grey "Choose File" that
-           people do not recognise as tappable. This is a full-width labelled
-           button; the input itself is the label's hidden child, so the native
-           camera/file sheet still opens with one tap. */
-        <label className={`filebtn ${uploading ? 'busy' : ''}`}>
-          <span><CameraIcon /> {uploading ? t.docUploading : t.docPick}</span>
-          <input type="file" accept="image/*,.pdf" disabled={uploading}
-            onChange={e => e.target.files?.[0] && upload(e.target.files[0])} />
-        </label>
+      {docConsent && !c9open ? (
+        <>
+          <Consent9Line t={t} onReview={() => setC9open(true)} />
+          {/* A bare <input type=file> renders as a tiny grey "Choose File" that
+              people do not recognise as tappable. This is a full-width labelled
+              button; the input itself is the label's hidden child, so the native
+              camera/file sheet still opens with one tap. tabIndex makes the
+              label focusable, which is what lets consent hand the focus here. */}
+          <label ref={pickRef} tabIndex={0} className={`filebtn wide ${uploading ? 'busy' : ''}`}
+            onKeyDown={e => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.currentTarget.querySelector('input')?.click();
+              }
+            }}>
+            <span><CameraIcon /> {uploading ? t.docUploading : t.docPick}</span>
+            <input type="file" accept="image/*,.pdf,application/pdf" disabled={uploading}
+              onChange={e => {
+                const f = e.target.files?.[0];
+                e.target.value = '';   // same file twice in a row must still fire
+                if (f) upload(f);
+              }} />
+          </label>
+          <p className="hint">{t.docTypeHint}</p>
+        </>
       ) : (
-        <div className="consent9">
-          <p><b>{t.doc9Title}</b></p>
-          <p>{t.doc9Body}</p>
-          <p className="hint">{t.doc9Note}</p>
-          <div className="btnrow">
-            <button className="primary" onClick={acceptDocConsent}>{t.doc9Agree}</button>
-            <button className="ghost" onClick={() => navigate('/datenschutz/daten-3-1')}>{t.doc9More}</button>
-          </div>
-        </div>
+        <Consent9 t={t} mode={docConsent ? 'review' : 'gate'}
+          onAccept={acceptDocConsent}
+          onSkip={() => (docConsent ? setC9open(false) : navigate('/mycase'))}
+          onWithdraw={withdrawDocConsent} />
       )}
       {docMsg && <p className="ok">{docMsg}</p>}
       {msg && <p className="err">{msg}</p>}

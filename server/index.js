@@ -12,7 +12,63 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app = express();
 app.set('trust proxy', 'loopback'); // vite dev proxy forwards X-Forwarded-For
+app.disable('x-powered-by');       // version banners help nobody but a scanner
 app.use(express.json({ limit: '8mb' }));
+
+// --- Response hardening ------------------------------------------------------
+//
+// Two headers here do privacy work rather than security work, which is why they
+// are set on the API too and not only on the HTML:
+//
+// `Referrer-Policy: no-referrer` — the app now keeps credentials in the URL
+// *fragment* (see web/src/link.ts), and a fragment is never sent as a referrer.
+// But printed stickers and links shared before that change still carry
+// ?rejoin=/?share= in the query string, and the default referrer policy
+// (strict-origin-when-cross-origin) would send the full URL on any same-origin
+// navigation and the origin to any third party. `no-referrer` means no request
+// this app causes ever states which page it came from — not to us, not to an
+// outbound link an adviser clicks from the help tab.
+//
+// `Content-Security-Policy` on API responses is the cheap half: `default-src
+// 'none'` plus `sandbox` makes a JSON body (or a decrypted document, see the
+// document route) inert if it is ever opened as a top-level document, which is
+// what turns "the server echoes a filename" into "the server executes
+// somebody's HTML on our origin", with a case token sitting in localStorage.
+//
+// The HTML app gets its own, stricter-where-it-can-be policy in
+// web/index.html — a static bundle is served by the dev server or by whatever
+// serves dist/, not by this process, so it cannot be set here.
+app.use((_req, res, next) => {
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  // No API response is ever a page: nothing to load, nothing to run, no forms.
+  res.setHeader('Content-Security-Policy',
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox");
+  // Private data must not sit in a shared cache in front of us. The public
+  // endpoints opt back in below (they are the ones worth caching).
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Permissions-Policy',
+    'geolocation=(self), camera=(self), microphone=(), payment=(), usb=(), interest-cohort=()');
+  next();
+});
+
+// The anonymous read endpoints are the ones journalists hammer and the ones the
+// service worker keeps for offline use, so they may be cached — briefly, and
+// only these. Everything else stays `no-store` from the middleware above: an
+// intermediary holding a copy of a case is exactly the leak this app is about.
+// Matched on the path prefix, so /api/public/RS-... and the .csv exports are
+// included and /api/case/... can never be, whatever is added later.
+const PUBLIC_CACHEABLE = ['/api/public', '/api/stats', '/api/centers', '/api/integrity',
+  '/api/audit', '/api/erasure', '/api/legalaid', '/api/proof-key'];
+app.use((req, res, next) => {
+  if ((req.method === 'GET' || req.method === 'HEAD') && PUBLIC_CACHEABLE.some(p => req.path === p || req.path.startsWith(p + '/') || req.path.startsWith(p + '.'))) {
+    res.setHeader('Cache-Control', 'public, max-age=60');
+  }
+  next();
+});
 
 // --- /api/me/... : the same private endpoints, with no ID in the URL ---------
 //
@@ -795,10 +851,40 @@ app.get('/api/case/:anonId/doc/:seq', (req, res) => {
   // After erasure the key is destroyed, so this is permanent and not an error to
   // retry: say so plainly rather than returning a 500 that invites a bug report.
   if (!blob) return res.status(410).json({ error: 'document was erased and cannot be recovered', code: 'document_erased' });
-  res.setHeader('Content-Type', meta.doc_mime || 'application/octet-stream');
-  res.setHeader('Content-Disposition', `attachment; filename="${meta.doc_name || 'document'}"`);
+  // The MIME type and the file name came from a phone's file picker, i.e. from
+  // the network. Two things follow.
+  //
+  // 1. Serve only types we are willing to be responsible for. If someone (or
+  //    something on their phone) uploads text/html, echoing that type back turns
+  //    this endpoint into script execution on our own origin, in a browser that
+  //    holds a case token — and the reader may be an NGO with a share code, not
+  //    the uploader. Anything unrecognised is served as an opaque download.
+  // 2. Never interpolate the file name into the header raw: a quote or a newline
+  //    in it is header injection. RFC 6266's filename* carries the real name
+  //    percent-encoded (so non-Latin names survive), and the plain `filename`
+  //    stays an ASCII fallback.
+  res.setHeader('Content-Type', safeMime(meta.doc_mime));
+  res.setHeader('Content-Disposition', contentDisposition(meta.doc_name || 'document'));
+  // Belt and braces for the case where a client opens it as a page anyway.
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
   res.send(blob);
 });
+
+// Types a browser can display without being able to act on our behalf. PDFs are
+// the exception worth naming: the viewer runs scripts, so it is served with the
+// sandbox CSP above and as an attachment, never inline.
+const VIEWABLE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif',
+  'image/heic', 'image/heif', 'image/avif', 'application/pdf', 'text/plain']);
+function safeMime(m) {
+  const t = String(m || '').split(';')[0].trim().toLowerCase();
+  return VIEWABLE_MIME.has(t) ? t : 'application/octet-stream';
+}
+function contentDisposition(name) {
+  const clean = String(name).replace(/[\r\n\0]/g, '').replace(/[\\/]/g, '_').slice(0, 120) || 'document';
+  const ascii = clean.replace(/[^\x20-\x7e]/g, '_').replace(/["]/g, "'");
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(clean)}`;
+}
 
 // --- Consent management: list + revoke (owner only) ---
 app.get('/api/consents/:anonId', (req, res) => {

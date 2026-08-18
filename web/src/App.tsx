@@ -4,7 +4,7 @@ import About from './About';
 import { QRCodeSVG } from 'qrcode.react';
 import { LANGS, RTL, T, WHY, type Lang, type Strings } from './i18n';
 import { decodeQrFile, scanCamera, parseRejoin } from './qr';
-import { enqueue, flushQueue, getQueue } from './offline';
+import { enqueue, flushQueue, getQueue, wipeLocal } from './offline';
 import { verifyProof, type ProofPayload } from './proof';
 import { solvePow, deviceHeaders } from './pow';
 import { saveBlob, shareFile, shareText, saveUrl, canShareFiles, canShareText, platform, qrCardPng } from './save';
@@ -1775,6 +1775,21 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
 
   const [docType, setDocType] = useState('bescheid');
   const [uploading, setUploading] = useState(false);
+  // Art. 9 GDPR: a photographed decision or summons almost always reveals a
+  // special category (origin, religion, politics, health, sexual orientation),
+  // so uploading needs *explicit* consent, not the general consent to use the
+  // app. This is that moment, shown once per case before the first document.
+  //
+  // Deliberately not a checkbox buried under the button: the whole point of
+  // "explicit" is that the person has read what the category is and what the
+  // limits are. Deliberately not recorded on the server either -- consent is
+  // demonstrable from the act itself (the upload) plus this gate, and logging
+  // "this person accepted the Art. 9 notice" would create exactly the kind of
+  // extra record about them that this app exists to avoid.
+  const [docConsent, setDocConsent] = useState(
+    () => localStorage.getItem('doc_consent') === '1');
+  const acceptDocConsent = () => { localStorage.setItem('doc_consent', '1'); setDocConsent(true); };
+
   const upload = async (f: File) => {
     setUploading(true);
     try { await sendDoc(f); } finally { setUploading(false); }
@@ -1851,6 +1866,16 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
     setErased(await r.json());
     setMsg('');
     setHist([]); setShare(''); setCodes([]);
+    // The server has destroyed the key; now destroy the copies on this device.
+    // Without this, the offline queue would still hold the notes the person typed
+    // AND their token, and would cheerfully replay them into the case they just
+    // erased. The token and rejoin key go too: the case is a tombstone now, so
+    // keeping the way back in is only a way back to nothing.
+    await wipeLocal();
+    // The token goes; anonId stays in memory only so the receipt can show which
+    // case this was and the public erasure receipt (/api/erasure/<ID>) can be
+    // looked up. It is not written back to storage.
+    setToken('');
   };
 
   const now = Date.now();
@@ -2036,15 +2061,27 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
         {['bescheid', 'ladung', 'verfahrensanordnung', 'zustellung', 'karte', 'sonstiges'].map(d =>
           <option key={d} value={d}>{t['dt_' + d]}</option>)}
       </select>
-      {/* A bare <input type=file> renders as a tiny grey "Choose File" that
-          people do not recognise as tappable. This is a full-width labelled
-          button; the input itself is the label's hidden child, so the native
-          camera/file sheet still opens with one tap. */}
-      <label className={`filebtn ${uploading ? 'busy' : ''}`}>
-        <span><CameraIcon /> {uploading ? t.docUploading : t.docPick}</span>
-        <input type="file" accept="image/*,.pdf" disabled={uploading}
-          onChange={e => e.target.files?.[0] && upload(e.target.files[0])} />
-      </label>
+      {docConsent ? (
+        /* A bare <input type=file> renders as a tiny grey "Choose File" that
+           people do not recognise as tappable. This is a full-width labelled
+           button; the input itself is the label's hidden child, so the native
+           camera/file sheet still opens with one tap. */
+        <label className={`filebtn ${uploading ? 'busy' : ''}`}>
+          <span><CameraIcon /> {uploading ? t.docUploading : t.docPick}</span>
+          <input type="file" accept="image/*,.pdf" disabled={uploading}
+            onChange={e => e.target.files?.[0] && upload(e.target.files[0])} />
+        </label>
+      ) : (
+        <div className="consent9">
+          <p><b>{t.doc9Title}</b></p>
+          <p>{t.doc9Body}</p>
+          <p className="hint">{t.doc9Note}</p>
+          <div className="btnrow">
+            <button className="primary" onClick={acceptDocConsent}>{t.doc9Agree}</button>
+            <button className="ghost" onClick={() => navigate('/datenschutz/daten-3-1')}>{t.doc9More}</button>
+          </div>
+        </div>
+      )}
       {docMsg && <p className="ok">{docMsg}</p>}
       {msg && <p className="err">{msg}</p>}
       <h3>{t.myDocs}</h3>

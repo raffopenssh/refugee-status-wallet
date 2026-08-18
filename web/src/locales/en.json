@@ -452,5 +452,11 @@
   "hubProof": "Offline proof",
   "hubFamily": "Family",
   "seoTitle": "where refugees are and how long they wait",
-  "seoDesc": "Anonymous, tamper-evident check-ins for refugees: no names, no papers. A hash-chained record of where people are and how long they wait, verifiable by anyone."
+  "seoDesc": "Anonymous, tamper-evident check-ins for refugees: no names, no papers. A hash-chained record of where people are and how long they wait, verifiable by anyone.",
+  "e_case_erased": "You erased this case, so nothing more can be added to it. Its history stays verifiable, but it is closed.",
+  "doc9Title": "Before you add a paper",
+  "doc9Body": "A decision or summons usually says something about your origin, religion or health. That is especially protected data, so we ask you clearly first: photos are encrypted with a key that belongs to your case alone. Only you, and anyone you give a share code to, can open them. If you delete your data, the key is destroyed and the photos can never be read again.",
+  "doc9Note": "Adding papers is your choice. Your case works without them.",
+  "doc9Agree": "I understand — let me add it",
+  "doc9More": "Read the details"
 }

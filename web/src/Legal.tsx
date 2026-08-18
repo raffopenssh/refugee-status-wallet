@@ -106,6 +106,19 @@ function Datenschutz() {
       <p>Der Schalter „Meinen Standort verwenden“ (Voreinstellung „ein“, jederzeit umschaltbar)
         bedeutet daher: <i>auf diesem Gerät</i> die Einrichtung selbst ausfüllen. Ist er aus,
         wählen Sie die Einrichtung aus einer Liste; der Check-in zählt unverändert.</p>
+      <p><b>Dokumente: ausdrückliche Einwilligung vor dem ersten Upload.</b> Ein Bescheid oder
+        eine Ladung lässt regelmäßig auf Herkunft, Religion, politische Haltung oder Gesundheit
+        schließen und fällt damit unter Art. 9 Abs. 1 DSGVO. Deshalb steht vor dem ersten
+        Dokument-Upload eines Falles keine Schaltfläche, sondern ein Hinweis in einfacher
+        Sprache: was diese Kategorie ist, dass die Fotos fallweise einzeln verschlüsselt werden,
+        wer sie öffnen kann und dass eine Löschung den Schlüssel vernichtet. Erst danach
+        erscheint die Upload-Schaltfläche (Art. 9 Abs. 2 lit. a DSGVO). Der Hinweis ist
+        kein Haken unter einem Feld: „ausdrücklich“ heißt, dass er gelesen werden kann. Dass Sie
+        ihn bestätigt haben, wird <b>nur auf Ihrem Gerät</b> vermerkt und nicht bei uns
+        gespeichert — die Einwilligung ergibt sich aus dem Hinweis und dem Upload selbst, und ein
+        Serverprotokoll „hat den Art.-9-Hinweis akzeptiert“ wäre genau eine weitere
+        personenbezogene Aufzeichnung, die wir vermeiden. Uploads sind freiwillig; der Fall
+        funktioniert ohne Dokumente.</p>
       <p><b>Die einzige Ausnahme, und sie ist Ihre Entscheidung.</b> Wer an einem Ort festgehalten
         wird, der im Verzeichnis fehlt, kann diese Einrichtung <i>vorschlagen</i> (und eine
         vorgeschlagene bestätigen). Dabei wird eine auf etwa 110 m gerundete Position
@@ -205,7 +218,11 @@ function Datenschutz() {
         Ihre Sprachwahl, der Standort-Schalter, die Warteschlange für Offline-Check-ins sowie der
         unter 3.5 beschriebene Geräte-Anker. Das Löschen der Website-Daten im Browser
         entfernt all das restlos; ohne QR-Code und PIN ist der Fall dann allerdings auch für
-        Sie nicht mehr erreichbar (Abschnitt 6).</p>
+        Sie nicht mehr erreichbar (Abschnitt 6). Auch die Löschung nach Abschnitt 5 räumt
+        dieses Gerät mit auf: Zugangs-Token, ID, Wiedereinstiegs­schlüssel, die Warteschlange
+        offener Offline-Check-ins (die Notizen im Klartext enthalten kann) sowie alle
+        zwischengespeicherten Serverantworten werden gelöscht. Es wäre sinnlos, den Schlüssel auf
+        dem Server zu vernichten und die empfindlichste Kopie auf dem Telefon liegen zu lassen.</p>
       <p id="daten-4-2"><b>Geheimnisse stehen nicht in der Adresse.</b> Wiedereinstiegs­schlüssel,
         Einladungs­schlüssel und Freigabecodes werden im <i>Fragment</i> eines Links übergeben
         (hinter dem <span className="mono">#</span>). Ein Fragment wird von Browsern
@@ -248,6 +265,12 @@ function Datenschutz() {
         personenbezogenen Daten.</p>
       <p>Auf Ebene des Hosters können unabhängig davon kurzzeitig technische Verbindungsdaten
         anfallen (3.4), auf die wir keinen Einfluss haben.</p>
+      <p><b>Nach der Löschung ist der Fall geschlossen.</b> Ein gelöschter Fall nimmt keine
+        neuen Einträge mehr an (HTTP 410); Lesen bleibt möglich, damit Sie Ihren eigenen
+        Restdatensatz, die Löschbestätigung und die weiterhin prüfbare Kette sehen können. Das
+        ist kein Selbstzweck: Ohne diese Sperre könnte ein Gerät, das noch offene Offline-
+        Check-ins in der Warteschlange hat, den Fall nach der Löschung unbeabsichtigt
+        wiederbeleben, während die eingegebenen Inhalte mangels Schlüssel verworfen würden.</p>
       <AnchorH base="/datenschutz" id="rechte" text="6. Ihre Rechte">6. Ihre Rechte</AnchorH>
       <p>Sie haben das Recht auf Auskunft (Art. 15), Berichtigung (Art. 16), Löschung
         (Art. 17), Einschränkung (Art. 18), Datenübertragbarkeit (Art. 20) und Widerspruch

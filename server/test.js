@@ -138,6 +138,48 @@ test('erase wipes private data but keeps tombstone + chain', async () => {
   const c = await j(await fetch(`${B}/api/case/${anon_id}`, { headers: H }));
   for (const e of c.events) { assert.strictEqual(e.lat, null); assert.strictEqual(e.note, null); }
 });
+// An erased case must not be writable again. Before this was enforced, a check-in
+// after erasure returned 200: the private half was silently dropped (the key was
+// gone) while the public status and last-seen still moved, so an erased case could
+// be made to look alive again -- and a phone replaying its offline queue after an
+// erasure did exactly that without anyone intending it.
+test('an erased case is a tombstone: writes are refused, reads still work', async () => {
+  const a = await register();
+  const H = { 'X-Case-Token': a.token };
+  await post('/api/checkin', { anon_id: a.anon_id, status: 'detention', note: 'before' }, H);
+  await post('/api/erase', { anon_id: a.anon_id }, H);
+
+  // Every kind of write, not just the one we happened to think of.
+  for (const [path, body] of [
+    ['/api/checkin', { anon_id: a.anon_id, status: 'free', note: 'after erasure' }],
+    ['/api/document', { anon_id: a.anon_id, name: 'x.txt', mime: 'text/plain', data: 'aGk=' }],
+    ['/api/appointment', { anon_id: a.anon_id, title: 'interview', due_ts: new Date(Date.now() + 864e5).toISOString() }],
+    ['/api/consent', { anon_id: a.anon_id }],
+    ['/api/family/create', { anon_id: a.anon_id }],
+  ]) {
+    const r = await post(path, body, H);
+    assert.strictEqual(r.status, 410, `${path} must be refused with 410 Gone`);
+    assert.strictEqual((await r.json()).code, 'case_erased');
+  }
+
+  // 410 is a 4xx on purpose: the offline queue drops those, so a stale queue
+  // drains instead of resurrecting the case.
+  assert.ok(410 >= 400 && 410 < 500);
+
+  // The status must not have moved, and no new event may have been appended.
+  const after = await j(await fetch(`${B}/api/case/${a.anon_id}`, { headers: H }));
+  assert.ok(!after.events.some(e => e.kind === 'checkin' && e.status === 'free'),
+    'the refused check-in must not be in the chain');
+
+  // Reads still work: the person has to be able to see their own tombstone and
+  // the chain that still verifies.
+  const audit = await j(await fetch(`${B}/api/audit/${a.anon_id}`));
+  assert.strictEqual(audit.chain_intact, true);
+
+  // Erasing again stays idempotent -- a person may well press it twice.
+  assert.strictEqual((await post('/api/erase', { anon_id: a.anon_id }, H)).status, 200);
+});
+
 test('public table computes days_held from detention spans', async () => {
   const { anon_id, token } = await register();
   const H = { 'X-Case-Token': token };

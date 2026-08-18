@@ -83,7 +83,7 @@ const DE: { title: string; lead: string; sections: Sec[] } = {
         'Termine: Einvernahmen und Fristen eintragen, als Kalenderdatei exportieren, auf dem Fallblatt ausdrucken.',
         'Teilen: Für Beratungsstellen erzeugst du einen Freigabecode, der abläuft und den du jederzeit zurückziehen kannst. Du siehst, wer wann zugegriffen hat.',
         'Familie: Wer gemeinsam reist, kann die Fälle verknüpfen. Alle sehen voneinander nur das, was ohnehin öffentlich ist — nie Notizen und keine Dokumente. Austreten geht sofort und ohne Zustimmung der anderen.',
-        'Löschen: Ein Klick entfernt Notizen, Dokumente und Termine unwiderruflich, widerruft alle Freigaben und trennt die Familienverknüpfung. Ein anonymer Reststand bleibt für die Statistik.',
+        'Löschen: Ein Klick entfernt Notizen, Dokumente und Termine unwiderruflich, widerruft alle Freigaben und trennt die Familienverknüpfung. Auch dein Gerät wird aufgeräumt: Zugang, Schlüssel und noch nicht gesendete Check-ins verschwinden. Der Fall nimmt danach keine neuen Einträge mehr an, bleibt aber lesbar — damit du die Bestätigung und die weiterhin prüfbare Kette sehen kannst. Ein anonymer Reststand bleibt für die Statistik.',
       ],
     },
     {
@@ -168,7 +168,7 @@ const EN: { title: string; lead: string; sections: Sec[] } = {
         'Appointments: record interviews and deadlines, export them as a calendar file, print them on your case sheet.',
         'Sharing: for a counselling service you create a share code that expires and that you can revoke at any time. You can see who accessed your case and when.',
         'Family: people travelling together can link their cases. Members see only what is public anyway — never notes and never documents. Leaving is instant and needs nobody\u2019s consent.',
-        'Erasure: one tap irreversibly removes notes, documents and appointments, revokes every share code and cuts any family link. An anonymous remainder stays for the statistics.',
+        'Erasure: one tap irreversibly removes notes, documents and appointments, revokes every share code and cuts any family link. Your device is cleaned up too: access, keys and any check-ins not yet sent are gone. Afterwards the case accepts no new entries but stays readable, so you can still see the confirmation and the chain that still verifies. An anonymous remainder stays for the statistics.',
       ],
     },
     {

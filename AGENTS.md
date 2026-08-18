@@ -148,6 +148,31 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   including in memory**: the registration rate limiter is keyed by the same
   peppered, 7-day-expiring `ipHash()` as the sybil signals, and the app writes no
   access log of its own (Datenschutz 3.4 says exactly that).
+- **An erased case is a tombstone**: `blockWritesToErasedCases` (middleware, so a
+  new endpoint cannot forget it) refuses every authenticated non-GET on a case
+  with `erased=1` with **410 + `case_erased`**. Before this, a post-erasure
+  check-in returned 200: the private half was dropped (no key) while the public
+  status and last-seen still moved, so an erased case could be made to look alive
+  — and a phone replaying its offline queue did exactly that unintentionally.
+  410 is deliberately 4xx so `flushQueue` drops the item instead of retrying
+  forever. `/api/erase` itself is exempt (idempotent). **Reads stay open**: people
+  must be able to see their own tombstone and the chain that still verifies.
+- **Erasure clears the device too**: `wipeLocal()` in `offline.ts` removes the
+  offline queue (which held typed notes *and* the case token in plain
+  localStorage), the token/anon_id/rejoin_key, `doc_consent`, all of
+  sessionStorage and all Cache Storage. `KEEP` is an explicit allow-list
+  (`lang`, `gps_off`, `how_seen`, `start_hint_hidden_until`, `proof_pubkey`,
+  `device_anchor`) — never `localStorage.clear()`, and each survivor is justified
+  in a comment there. `anonId` stays in memory only, so the receipt can still name
+  the case.
+- **Art. 9 consent gate before the first document** (`consent9` block in the docs
+  view, `doc9*` keys in all 14 locales): a photographed decision or summons is
+  special-category data, so the upload button is *replaced* by a plain-language
+  notice until the person accepts (`localStorage.doc_consent`, cleared by
+  `wipeLocal`). Not a checkbox under the button — the point of "explicit" is that
+  it was read. Deliberately **not** recorded server-side: consent is demonstrable
+  from the gate plus the act, and logging "accepted the Art. 9 notice" would be a
+  new record about a person we otherwise avoid making.
 - **Erasure** (`POST /api/erase`) blanks lat/lon/note/doc_* on every event,
   **deletes appointments** (their titles are free text people typed), revokes all
   share codes and cuts family links. Anything added later that stores user prose

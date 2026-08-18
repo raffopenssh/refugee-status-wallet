@@ -452,5 +452,11 @@
   "hubProof": "Çevrimdışı kanıt",
   "hubFamily": "Aile",
   "seoTitle": "mültecilerin nerede olduğu ve ne kadar beklediği",
-  "seoDesc": "Mülteciler için anonim, değişiklikleri belli olan kayıtlar: ad ve belge yok. Konum ve bekleme süresi karma zinciriyle kaydedilir; herkes doğrulayabilir."
+  "seoDesc": "Mülteciler için anonim, değişiklikleri belli olan kayıtlar: ad ve belge yok. Konum ve bekleme süresi karma zinciriyle kaydedilir; herkes doğrulayabilir.",
+  "e_case_erased": "Bu vakayı sildin, bu yüzden artık hiçbir şey eklenemez. Geçmişi yine de doğrulanabilir, ancak vaka kapanmıştır.",
+  "doc9Title": "Bir belge eklemeden önce",
+  "doc9Body": "Bir karar veya celp kâğıdında genellikle kökenin, dinin veya sağlığınla ilgili bilgiler bulunur. Bunlar özel olarak korunan verilerdir, bu yüzden önce sana açıkça soruyoruz: Fotoğraflar yalnızca dosyana ait bir anahtarla şifrelenir. Yalnızca sen ve paylaşım kodu verdiğin kişiler onları açabilir. Verilerini silersen anahtar yok edilir ve fotoğraflar bir daha asla okunamaz.",
+  "doc9Note": "Belge eklemek senin seçimin. Dosyan belgeler olmadan da çalışır.",
+  "doc9Agree": "Anladım — ekleyeyim",
+  "doc9More": "Ayrıntıları oku"
 }

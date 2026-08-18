@@ -81,6 +81,45 @@ function auth(req) {
   return row ? row.anon_id : null;
 }
 
+// An erased case is a tombstone, not an account.
+//
+// Erasure destroys the per-case key, so anything written afterwards would have
+// its private half silently thrown away -- the person types a note, gets a 200,
+// and the note goes nowhere. Worse, the write still moves the case's public
+// status and last-seen, so an erased case could be made to look alive again, and
+// a device replaying its offline queue after an erasure would do exactly that
+// without anyone intending it.
+//
+// So writes stop here, with 410 Gone: the case existed, it is finished, and that
+// is not a transient error the client should retry. The offline queue drops 4xx
+// items by design, so a stale queue drains instead of resurrecting a case.
+// Reads are deliberately still allowed: the person must be able to see their own
+// tombstone, the erasure receipt and the chain that still verifies.
+function erased(anon_id) {
+  return !!db.prepare('SELECT erased FROM cases WHERE anon_id=?').get(anon_id)?.erased;
+}
+
+// Enforced as middleware rather than a check inside each handler, because there
+// are two dozen write routes and "we added an endpoint and forgot the guard" is
+// the failure this has to survive. Anything that is not a GET, is authenticated
+// as the owner, and belongs to an erased case, stops here.
+//
+// /api/erase itself is exempt so re-erasing stays idempotent (the client may
+// retry, and a person pressing it twice should not get an error).
+const WRITE_EXEMPT = new Set(['/api/erase']);
+
+function blockWritesToErasedCases(req, res, next) {
+  if (req.method === 'GET' || !req.path.startsWith('/api/')) return next();
+  if (WRITE_EXEMPT.has(req.path)) return next();
+  const anon_id = auth(req);
+  if (anon_id && erased(anon_id)) {
+    return res.status(410).json({ error: 'this case was erased; it cannot be written to again', code: 'case_erased' });
+  }
+  next();
+}
+
+app.use(blockWritesToErasedCases);
+
 // --- Staff auth: bearer keys for govt/NGO endpoints (invite batches) ---
 // Keys are random, shown once, stored only as sha256. On first start a
 // bootstrap key is generated and written to server/staff-bootstrap.key

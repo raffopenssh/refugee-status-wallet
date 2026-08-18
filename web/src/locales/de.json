@@ -452,5 +452,11 @@
   "hubProof": "Offline-Nachweis",
   "hubFamily": "Familie",
   "seoTitle": "wo Geflüchtete sind und wie lange sie warten",
-  "seoDesc": "Anonyme, manipulationssichere Einträge: keine Namen oder Papiere. Eine Hash-Kette erfasst, wo Geflüchtete sind und wie lange sie warten – öffentlich überprüfbar."
+  "seoDesc": "Anonyme, manipulationssichere Einträge: keine Namen oder Papiere. Eine Hash-Kette erfasst, wo Geflüchtete sind und wie lange sie warten – öffentlich überprüfbar.",
+  "e_case_erased": "Du hast diesen Fall gelöscht, daher kann nichts mehr hinzugefügt werden. Der Verlauf bleibt überprüfbar, aber der Fall ist geschlossen.",
+  "doc9Title": "Bevor du ein Dokument hinzufügst",
+  "doc9Body": "Ein Bescheid oder eine Vorladung enthält meist Angaben zu deiner Herkunft, Religion oder Gesundheit. Diese Daten sind besonders geschützt, deshalb fragen wir dich vorher ausdrücklich: Fotos werden mit einem Schlüssel verschlüsselt, der nur zu deinem Fall gehört. Nur du und alle, denen du einen Freigabecode gibst, können sie öffnen. Wenn du deine Daten löschst, wird der Schlüssel zerstört und die Fotos können nie wieder gelesen werden.",
+  "doc9Note": "Du entscheidest, ob du Dokumente hinzufügst. Dein Fall funktioniert auch ohne sie.",
+  "doc9Agree": "Ich verstehe — Dokument hinzufügen",
+  "doc9More": "Details lesen"
 }

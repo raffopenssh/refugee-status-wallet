@@ -1204,3 +1204,17 @@ button.busy::after {
 .anchor-link:hover { color: var(--accent); }
 [id] { scroll-margin-top: 72px; }
 @media (prefers-reduced-motion: reduce) { .anchor-link { transition: none; } }
+
+/* Art. 9 consent gate, shown in place of the upload button before the first
+   document. Bordered rather than tinted like a warning: this is not an error and
+   not a scare, it is the one thing we are legally and morally required to say
+   plainly before someone photographs their asylum decision. */
+.consent9 {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 1rem;
+  background: var(--surface-2);
+}
+.consent9 p { margin: 0 0 .6rem; }
+.consent9 p:last-of-type { margin-bottom: .9rem; }
+.consent9 .btnrow { margin: 0; }

@@ -452,5 +452,11 @@
   "hubProof": "Preuve hors ligne",
   "hubFamily": "Famille",
   "seoTitle": "où sont les réfugiés et combien de temps ils attendent",
-  "seoDesc": "Enregistrements anonymes et inviolables pour les réfugiés : ni noms ni papiers. Registre chaîné par hachage des lieux et temps d’attente, vérifiable par tous."
+  "seoDesc": "Enregistrements anonymes et inviolables pour les réfugiés : ni noms ni papiers. Registre chaîné par hachage des lieux et temps d’attente, vérifiable par tous.",
+  "e_case_erased": "Tu as effacé ce dossier, donc plus rien ne peut y être ajouté. Son historique reste vérifiable, mais il est clos.",
+  "doc9Title": "Avant d’ajouter un document",
+  "doc9Body": "Une décision ou une convocation indique généralement quelque chose sur ton origine, ta religion ou ta santé. Ce sont des données particulièrement protégées, alors nous te le demandons clairement d’abord : les photos sont chiffrées avec une clé qui appartient uniquement à ton dossier. Seuls toi et les personnes à qui tu donnes un code de partage peuvent les ouvrir. Si tu supprimes tes données, la clé est détruite et les photos ne pourront plus jamais être lues.",
+  "doc9Note": "C’est toi qui choisis d’ajouter des documents. Ton dossier fonctionne sans eux.",
+  "doc9Agree": "J’ai compris — je l’ajoute",
+  "doc9More": "Lire les détails"
 }

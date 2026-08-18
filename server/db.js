@@ -107,6 +107,11 @@ for (const c of db.prepare('SELECT code FROM consents WHERE key_ref IS NULL').al
 
 // guarded migrations
 try { db.exec('ALTER TABLE cases ADD COLUMN erased INTEGER DEFAULT 0'); } catch { /* exists */ }
+// The UI language used to be stored on the case at registration. It was read by
+// nothing and answered a question nobody should be able to ask of this table:
+// "which of these anonymous people speak Arabic?" — a proxy for origin sitting
+// beside every case. The client no longer sends it; wipe what old clients left.
+try { db.exec("UPDATE cases SET lang='en' WHERE lang IS NOT NULL AND lang != 'en'"); } catch { /* no column */ }
 // 5-digit PIN (scrypt hash) + rejoin key (sha256) — link/QR + PIN recovers a case
 try { db.exec('ALTER TABLE cases ADD COLUMN pin_hash TEXT'); } catch { /* exists */ }
 try { db.exec('ALTER TABLE cases ADD COLUMN rejoin_hash TEXT'); } catch { /* exists */ }

@@ -361,9 +361,9 @@ app.post('/api/register', (req, res) => {
   const rejoin_key = crypto.randomBytes(12).toString('base64url');
   const pin = /^\d{6}$/.test(String(req.body?.pin || '')) ? String(req.body.pin) : newPin();
   const created_at = new Date().toISOString();
-  db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, lang, pin_hash, rejoin_hash, origin, ip_hash, pow_bits)
-    VALUES (?,?,?,?,?,?,'self',?,?)`)
-    .run(anon_id, sha256(token), created_at, req.body?.lang || 'en', hashPin(pin), sha256(rejoin_key), ipHash(req.ip), pow.bits);
+  db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, pin_hash, rejoin_hash, origin, ip_hash, pow_bits)
+    VALUES (?,?,?,?,?,'self',?,?)`)
+    .run(anon_id, sha256(token), created_at, hashPin(pin), sha256(rejoin_key), ipHash(req.ip), pow.bits);
   // Counted against the device, not stored beside the case: the next case from
   // this browser costs more, and nothing links the two.
   noteAnchor(anchorOf(req));
@@ -442,9 +442,9 @@ app.post('/api/invite/claim', (req, res) => {
     db.prepare('UPDATE invites SET claimed_at=? WHERE key_hash=? AND claimed_at IS NULL').run(created_at, kh);
     // origin 'invite': a staff member physically handed over this sticker, so
     // the case starts fully trusted and is never touched by the sybil scan.
-    db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, lang, pin_hash, rejoin_hash, origin, ip_hash)
-      VALUES (?,?,?,?,?,?,'invite',?)`)
-      .run(anon_id, sha256(token), created_at, req.body?.lang || 'en', hashPin(pin), kh, ipHash(req.ip));
+    db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, pin_hash, rejoin_hash, origin, ip_hash)
+      VALUES (?,?,?,?,?,'invite',?)`)
+      .run(anon_id, sha256(token), created_at, hashPin(pin), kh, ipHash(req.ip));
   });
   tx();
   createCaseKey(anon_id);
@@ -1449,9 +1449,9 @@ app.post('/api/family/dependent', (req, res) => {
   const token = crypto.randomBytes(24).toString('base64url');
   const rejoin_key = crypto.randomBytes(12).toString('base64url');
   const pin = /^\d{6}$/.test(String(req.body?.pin || '')) ? String(req.body.pin) : newPin();
-  db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, lang, pin_hash, rejoin_hash, origin, ip_hash, pow_bits)
-    VALUES (?,?,?,?,?,?,'self',?,?)`)
-    .run(child, sha256(token), new Date().toISOString(), req.body?.lang || 'en', hashPin(pin), sha256(rejoin_key), ipHash(req.ip), pow.bits);
+  db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, pin_hash, rejoin_hash, origin, ip_hash, pow_bits)
+    VALUES (?,?,?,?,?,'self',?,?)`)
+    .run(child, sha256(token), new Date().toISOString(), hashPin(pin), sha256(rejoin_key), ipHash(req.ip), pow.bits);
   // The child gets its own key: erasing the child erases the child, and a
   // guardian's key never opens it.
   createCaseKey(child);

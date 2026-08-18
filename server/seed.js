@@ -45,9 +45,8 @@ const tx = db.transaction(() => {
   for (let i = 0; i < N; i++) {
     const anon_id = rid();
     const start = Date.now() - rand(30, 540) * 864e5;
-    db.prepare('INSERT INTO cases (anon_id, token_hash, created_at, lang) VALUES (?,?,?,?)')
-      .run(anon_id, sha256('test-' + anon_id), new Date(start).toISOString(),
-        pick(['en', 'de', 'ar', 'fa', 'so', 'ps', 'fr', 'uk']));
+    db.prepare('INSERT INTO cases (anon_id, token_hash, created_at) VALUES (?,?,?)')
+      .run(anon_id, sha256('test-' + anon_id), new Date(start).toISOString());
     let prev = 'GENESIS';
     let t = start;
     prev = appendAt(anon_id, new Date(t).toISOString(), { kind: 'registered', status: 'unknown' }, prev);

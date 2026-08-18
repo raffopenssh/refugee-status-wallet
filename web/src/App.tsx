@@ -9,6 +9,7 @@ import { verifyProof, type ProofPayload } from './proof';
 import { solvePow, deviceHeaders } from './pow';
 import { saveBlob, shareFile, shareText, saveUrl, canShareFiles, canShareText, platform, qrCardPng } from './save';
 import { matchCenters, coarse } from './geo';
+import { stripJpegMeta } from './exif';
 import { useRoute, navigate } from './route';
 import { creds, credsCameFromQuery, scrubUrl, credLink, shareLink, caseLink } from './link';
 import { useHead } from './head';
@@ -696,7 +697,7 @@ export default function App() {
         {hint && <StartHint t={t} onOpen={() => setTab('mycase')}
           onHelper={() => navigate('/mycase/helper')}
           onDismiss={() => setHint(false)} />}
-        <PublicTable t={t} lang={lang} onOpenCase={() => setTab('mycase')} hideAdd={hint} />
+        <PublicTable t={t} onOpenCase={() => setTab('mycase')} hideAdd={hint} />
         <Why lang={lang} t={t} />
       </>}
       {tab === 'mycase' && (helper
@@ -705,7 +706,7 @@ export default function App() {
         : helperForm
           ? <HelperEntry t={t} onOpen={(id, share) => { setHelperForm(false); setHelper({ id, share }); }}
               onCancel={() => setHelperForm(false)} />
-          : <MyCase t={t} lang={lang} route={route} presetId={creds.id} rejoinKey={rejoinKey} inviteKey={inviteKey}
+          : <MyCase t={t} route={route} presetId={creds.id} rejoinKey={rejoinKey} inviteKey={inviteKey}
               onHelper={() => setHelperForm(true)} />)}
       {tab === 'centers' && <Overview t={t} anchor={route[1]} />}
       {tab === 'help' && <><AboutLink t={t} onOpen={() => setTab('about')} /><Help /><Integrity t={t} /><ProofChecker t={t} /><ReviewTool t={t} /><BatchTool t={t} /></>}
@@ -1066,7 +1067,7 @@ function CenterTag({ t, name, type, hideEmpty, budget }: { t: Record<string, str
   return <span className={`ctag ${type === 'detention' ? 'detention' : type === 'reception' ? 'reception' : ''}`} title={name}>{shortCenter(name, budget)}</span>;
 }
 
-function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, string>; lang: Lang; onOpenCase: () => void; hideAdd?: boolean }) {
+function PublicTable({ t, onOpenCase, hideAdd }: { t: Record<string, string>; onOpenCase: () => void; hideAdd?: boolean }) {
   const narrow = useMedia('(max-width: 640px)');
   const [rows, setRows] = useState<PubRow[]>([]);
   const [q, setQ] = useState('');
@@ -1112,7 +1113,7 @@ function PublicTable({ t, lang, onOpenCase, hideAdd }: { t: Record<string, strin
     </th>
   );
 
-  if (adding) return <NewCase t={t} lang={lang} onBack={() => setAdding(false)} onDone={onOpenCase} />;
+  if (adding) return <NewCase t={t} onBack={() => setAdding(false)} onDone={onOpenCase} />;
 
   return (
     <>
@@ -1408,7 +1409,7 @@ function KeepCard({ t, anonId, pin, rejoinKey, onDone, doneLabel, compact }: {
 
 // One-stop registration: pick a PIN (or take a suggested one) and the case
 // exists. No welcome screen, no second step, no separate "choose PIN" branch.
-function NewCase({ t, lang, onBack, onHave, onDone, onHelper }: { t: Record<string, string>; lang: Lang; onBack?: () => void; onHave?: () => void; onDone: (s: Session) => void; onHelper?: () => void }) {
+function NewCase({ t, onBack, onHave, onDone, onHelper }: { t: Record<string, string>; onBack?: () => void; onHave?: () => void; onDone: (s: Session) => void; onHelper?: () => void }) {
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -1422,7 +1423,7 @@ function NewCase({ t, lang, onBack, onHave, onDone, onHelper }: { t: Record<stri
       const pow = await solvePow();
       const r = await fetch('/api/register', {
         method: 'POST', headers: { 'Content-Type': 'application/json', ...deviceHeaders() },
-        body: JSON.stringify({ lang, pin: chosen, ...(pow || {}) }),
+        body: JSON.stringify({ pin: chosen, ...(pow || {}) }),
       });
       const d = await r.json();
       if (!r.ok) { setErr(errMsg(t, d)); return; }
@@ -1623,7 +1624,7 @@ function Rejoin({ t, presetKey, onBack, onNew, onDone }: { t: Record<string, str
 
 // Claim a pre-printed invite sticker: choose a PIN, case is created, and the
 // printed QR itself becomes the personal rejoin QR (keep the sticker!).
-function ClaimInvite({ t, lang, inviteKey, onRejoin, onDone }: { t: Record<string, string>; lang: Lang; inviteKey: string; onRejoin: () => void; onDone: (s: Session) => void }) {
+function ClaimInvite({ t, inviteKey, onRejoin, onDone }: { t: Record<string, string>; inviteKey: string; onRejoin: () => void; onDone: (s: Session) => void }) {
   const [state, setState] = useState<'checking' | 'fresh' | 'used' | 'bad'>('checking');
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1640,7 +1641,7 @@ function ClaimInvite({ t, lang, inviteKey, onRejoin, onDone }: { t: Record<strin
     setBusy(true); setErr('');
     const r = await fetch('/api/invite/claim', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key: inviteKey, pin: p, lang }),
+      body: JSON.stringify({ key: inviteKey, pin: p }),
     });
     const d = await r.json();
     setBusy(false);
@@ -1748,7 +1749,7 @@ function MyKey({ t, anonId, token, onSwitch }: { t: Record<string, string>; anon
   );
 }
 
-function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { t: Record<string, string>; lang: Lang; route: string[]; presetId?: string; rejoinKey?: string; inviteKey?: string; onHelper?: () => void }) {
+function MyCase({ t, route, presetId, rejoinKey, inviteKey, onHelper }: { t: Record<string, string>; route: string[]; presetId?: string; rejoinKey?: string; inviteKey?: string; onHelper?: () => void }) {
   const [anonId, setAnonId] = useState(presetId || localStorage.getItem('anon_id') || '');
   const [token, setToken] = useState(rejoinKey || inviteKey ? '' : localStorage.getItem('token') || '');
   // No welcome screen: new people land straight on "pick a PIN", returning
@@ -1991,7 +1992,11 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
     try { await sendDoc(f); } catch { setMsg(t.e_offline); } finally { setUploading(false); }
   };
   const sendDoc = async (f: File) => {
-    const buf = await f.arrayBuffer();
+    // Camera photos carry the GPS fix and capture time inside the file (EXIF).
+    // Stripped here, on the device — "no coordinates are stored" must hold for
+    // the inside of the blobs too, not only for our columns. Non-JPEGs pass
+    // through unchanged.
+    const buf = stripJpegMeta(await f.arrayBuffer());
     const b64 = btoa(new Uint8Array(buf).reduce((s, b) => s + String.fromCharCode(b), ''));
     const r = await fetch('/api/document', { method: 'POST', headers: hdrs, body: JSON.stringify({ anon_id: anonId, name: f.name, mime: f.type, data: b64, doc_type: docType }) });
     if (r.ok) { const d = await r.json().catch(() => ({} as any)); setDocMsg(t.docSaved); setNewSeq(d.seq); loadHist(); }
@@ -2080,10 +2085,10 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
   const now = Date.now();
   const openSession = (s: Session) => { setAnonId(s.anon_id); setToken(s.token); setMode('case'); scrubUrl(); };
 
-  if (mode === 'new') return <NewCase t={t} lang={lang} onHave={() => setMode('rejoin')} onDone={openSession} onHelper={onHelper} />;
+  if (mode === 'new') return <NewCase t={t} onHave={() => setMode('rejoin')} onDone={openSession} onHelper={onHelper} />;
   if (mode === 'locked') return <Unlock t={t} anonId={anonId} token={token} onOpen={() => setMode('case')} onSwitch={() => setMode('rejoin')} />;
   if (mode === 'rejoin') return <Rejoin t={t} presetKey={rejoinKey} onBack={() => setMode(token ? 'locked' : 'new')} onNew={() => setMode('new')} onDone={openSession} />;
-  if (mode === 'invite') return <ClaimInvite t={t} lang={lang} inviteKey={inviteKey!} onRejoin={() => setMode('rejoin')} onDone={openSession} />;
+  if (mode === 'invite') return <ClaimInvite t={t} inviteKey={inviteKey!} onRejoin={() => setMode('rejoin')} onDone={openSession} />;
 
   // Everything below the case header is one screen at a time. The old page put
   // the check-in form, papers, sharing, family and history on one endless
@@ -2102,9 +2107,10 @@ function MyCase({ t, lang, route, presetId, rejoinKey, inviteKey, onHelper }: { 
   // Read out of the chain rather than out of the server's access_log table, on
   // purpose: what the person is shown is the tamper-evident record, not a list
   // that could be edited. Newest first — the question is "recently?".
-  const accessEvents = useMemo(
-    () => hist.filter((e: any) => e.kind === 'access').slice().reverse(), [hist]);
-  const ownHist = useMemo(() => hist.filter((e: any) => e.kind !== 'access'), [hist]);
+  // Plain consts, not useMemo: this sits below the mode early-returns, where a
+  // hook would change call order between renders, and the filters are cheap.
+  const accessEvents = hist.filter((e: any) => e.kind === 'access').slice().reverse();
+  const ownHist = hist.filter((e: any) => e.kind !== 'access');
 
   // Header stays deliberately thin: the ID and two small controls. The QR/PIN
   // card moved into the hub as "My key" — on a 360px screen a big yellow key

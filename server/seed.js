@@ -45,7 +45,8 @@ const tx = db.transaction(() => {
   for (let i = 0; i < N; i++) {
     const anon_id = rid();
     const start = Date.now() - rand(30, 540) * 864e5;
-    db.prepare('INSERT INTO cases (anon_id, token_hash, created_at) VALUES (?,?,?)')
+    // demo=1: seeded journeys are fiction and the public table says so.
+    db.prepare('INSERT INTO cases (anon_id, token_hash, created_at, demo) VALUES (?,?,?,1)')
       .run(anon_id, sha256('test-' + anon_id), new Date(start).toISOString());
     let prev = 'GENESIS';
     let t = start;

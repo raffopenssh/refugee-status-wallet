@@ -993,6 +993,38 @@ test('the Art. 9 consent notice exists in every language', async () => {
   }
 });
 
+// Test records must be marked, and marking must be the server's decision. The
+// alpha's public table is mostly seeded fiction; a reader has no way to tell
+// unless we say so, and a client must not be able to say so about itself.
+test('test records are marked by the instance, not by the client', async () => {
+  // this server runs without RS_DEMO, so nothing it creates is a test record --
+  // and asking for one changes nothing.
+  const a = await register({ demo: 1 });
+  const rows = await j(await fetch(B + '/api/public'));
+  const mine = rows.find(r => r.anon_id === a.anon_id);
+  assert.ok(mine, 'the case is in the public table');
+  assert.ok(!mine.demo, 'a client cannot mark (or unmark) its own case');
+  const one = await j(await fetch(B + '/api/public/' + a.anon_id));
+  assert.strictEqual(one.demo, 0, 'the per-case read states the flag either way');
+});
+
+test('the test-record badge exists in every language', async () => {
+  const dir = new URL('../web/src/locales/', import.meta.url);
+  const load = f => JSON.parse(readFileSync(new URL(f, dir), 'utf8'));
+  const en = load('en.json');
+  for (const f of readdirSync(dir)) {
+    const t = load(f);
+    for (const k of ['demoTag', 'demoHint', 'alphaNote']) {
+      assert.ok(typeof t[k] === 'string' && t[k].trim(), `${f}: ${k} is missing`);
+      // demoTag is exempt: "test" is the word in French, Kurmanji and Turkish
+      // too, and forcing a difference would mean inventing a worse one.
+      if (f !== 'en.json' && k !== 'demoTag') assert.notStrictEqual(t[k], en[k], `${f}: ${k} is still English`);
+    }
+    // The banner is where someone who never hovers a chip finds out.
+    assert.ok(t.alphaNote.length > 60, `${f}: alphaNote must mention the test entries`);
+  }
+});
+
 // The privacy notice (3.3) and the About page both promise that a person sees
 // every read of their private data by anyone else, with the key that was used.
 // These tests are what keeps that promise from quietly becoming decorative.

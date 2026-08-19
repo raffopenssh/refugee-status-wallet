@@ -27,7 +27,7 @@ const VIEWS: View[] = ['home', 'checkin', 'docs', 'share', 'appts', 'family', 'h
 type PubRow = {
   anon_id: string; status: string | null; last_seen: string | null; checkins: number;
   center: string | null; center_type: string | null; days_in_system: number;
-  days_held: number; activity: [string, string][]; trust?: Trust;
+  days_held: number; activity: [string, string][]; trust?: Trust; demo?: number;
 };
 type Center = {
   id: number; country: string; name: string; type: string; operator: string; notes: string;
@@ -998,7 +998,7 @@ function EdgeList({ t, rows, why, metric, bad, extra, hideLastSeenDelta }: {
       {shown.length ? <div className="edge-list">{shown.map((r: any) => (
         <div key={r.anon_id} className="edge-row">
           <div className="edge-main">
-            <span className="mono edge-id">{r.anon_id}</span>
+            <span className="mono edge-id">{r.anon_id}<DemoTag t={t} demo={r.demo} /></span>
             <span className={`pill ${r.status || ''}`}>{t['st_' + (r.status || 'unknown')] || r.status}</span>
             <CenterTag t={t} name={r.center} type={r.center_type} budget={30} />
             <TrustChip t={t} tier={r.trust} />
@@ -1041,6 +1041,16 @@ function useMedia(query: string) {
 function TrustChip({ t, tier }: { t: Record<string, string>; tier?: Trust }) {
   if (!tier) return null;
   return <span className={`trust trust-${tier}`} title={t.trustLegend}>{t['tr_' + tier]}</span>;
+}
+
+// Test-record badge. During the alpha most rows in the public table were created
+// by us or by seed.js, and an anonymous register whose rows might be fiction is
+// worse than one that says which rows are. Deliberately the quietest thing on the
+// row (no colour, no weight): it must be legible to someone checking a figure,
+// and invisible to someone reading the table for its shape.
+function DemoTag({ t, demo }: { t: Record<string, string>; demo?: number }) {
+  if (!demo) return null;
+  return <span className="demotag" title={t.demoHint}>{t.demoTag}</span>;
 }
 
 // Shorten a facility name word by word instead of cutting the tail off:
@@ -1153,7 +1163,7 @@ function PublicTable({ t, onOpenCase, hideAdd }: { t: Record<string, string>; on
               <div key={r.anon_id} className={`caseitem ${open === r.anon_id ? 'open' : ''}`}
                 role="button" tabIndex={0} onClick={() => toggle(r.anon_id)}>
                 <div className="caseitem-top">
-                  <span className="mono">{r.anon_id}</span>
+                  <span className="mono">{r.anon_id}<DemoTag t={t} demo={r.demo} /></span>
                   <span className={`pill ${r.status || ''}`}>{t['st_' + (r.status || 'unknown')] || r.status}</span>
                 </div>
                 <div className="caseitem-meta">
@@ -1199,7 +1209,7 @@ function PublicTable({ t, onOpenCase, hideAdd }: { t: Record<string, string>; on
               {view.map(r => (
                 <Fragment key={r.anon_id}>
                   <tr className={`rowbtn ${open === r.anon_id ? 'openrow' : ''}`} onClick={() => toggle(r.anon_id)}>
-                    <td className="mono">{r.anon_id}</td>
+                    <td className="mono">{r.anon_id}<DemoTag t={t} demo={r.demo} /></td>
                     <td><span className={`pill ${r.status || ''}`}>{t['st_' + (r.status || 'unknown')] || r.status}</span></td>
                     <td className="ctag-cell"><CenterTag t={t} name={r.center} type={r.center_type} /></td>
                     <td><TrustChip t={t} tier={r.trust} /></td>

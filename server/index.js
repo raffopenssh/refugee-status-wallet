@@ -348,6 +348,15 @@ function rateLimited(ip, max = REG_LIMIT, windowMs = 3600_000, store = regHits) 
 // read from a header so it never lands in a URL or an access log, and it is
 // optional: a client that sends nothing simply gets the network-only price.
 const anchorOf = req => req.headers['x-device'] || req.body?.device || null;
+
+// --- Test mode ---------------------------------------------------------------
+// RS_DEMO=1 marks every case this instance creates as a test record (see the
+// `demo` column in db.js). The alpha runs with it on: the public table is
+// mostly us and seed.js, and a register that does not say so is asking readers
+// to take fiction for evidence. It is a per-instance flag, not a per-request
+// one — a client cannot claim its own case is real, or pretend a real one is a
+// test.
+const DEMO = process.env.RS_DEMO === '1' ? 1 : 0;
 app.get('/api/pow', (req, res) => res.json(issueChallenge(req.ip, anchorOf(req))));
 
 app.post('/api/register', (req, res) => {
@@ -361,9 +370,9 @@ app.post('/api/register', (req, res) => {
   const rejoin_key = crypto.randomBytes(12).toString('base64url');
   const pin = /^\d{6}$/.test(String(req.body?.pin || '')) ? String(req.body.pin) : newPin();
   const created_at = new Date().toISOString();
-  db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, pin_hash, rejoin_hash, origin, ip_hash, pow_bits)
-    VALUES (?,?,?,?,?,'self',?,?)`)
-    .run(anon_id, sha256(token), created_at, hashPin(pin), sha256(rejoin_key), ipHash(req.ip), pow.bits);
+  db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, pin_hash, rejoin_hash, origin, ip_hash, pow_bits, demo)
+    VALUES (?,?,?,?,?,'self',?,?,?)`)
+    .run(anon_id, sha256(token), created_at, hashPin(pin), sha256(rejoin_key), ipHash(req.ip), pow.bits, DEMO);
   // Counted against the device, not stored beside the case: the next case from
   // this browser costs more, and nothing links the two.
   noteAnchor(anchorOf(req));
@@ -442,9 +451,9 @@ app.post('/api/invite/claim', (req, res) => {
     db.prepare('UPDATE invites SET claimed_at=? WHERE key_hash=? AND claimed_at IS NULL').run(created_at, kh);
     // origin 'invite': a staff member physically handed over this sticker, so
     // the case starts fully trusted and is never touched by the sybil scan.
-    db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, pin_hash, rejoin_hash, origin, ip_hash)
-      VALUES (?,?,?,?,?,'invite',?)`)
-      .run(anon_id, sha256(token), created_at, hashPin(pin), kh, ipHash(req.ip));
+    db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, pin_hash, rejoin_hash, origin, ip_hash, demo)
+      VALUES (?,?,?,?,?,'invite',?,?)`)
+      .run(anon_id, sha256(token), created_at, hashPin(pin), kh, ipHash(req.ip), DEMO);
   });
   tx();
   createCaseKey(anon_id);
@@ -594,7 +603,7 @@ app.post('/api/consent', (req, res) => {
 // but marked, so nobody can quietly inflate the record.
 app.get('/api/public', (req, res) => {
   const rows = db.prepare(`
-    SELECT c.anon_id, c.created_at,
+    SELECT c.anon_id, c.created_at, c.demo,
       (SELECT status FROM events e WHERE e.anon_id=c.anon_id AND e.status IS NOT NULL ORDER BY seq DESC LIMIT 1) AS status,
       (SELECT ts FROM events e WHERE e.anon_id=c.anon_id AND kind NOT IN ('access') ORDER BY seq DESC LIMIT 1) AS last_seen,
       (SELECT COUNT(*) FROM events e WHERE e.anon_id=c.anon_id AND kind='checkin') AS checkins,
@@ -643,7 +652,8 @@ app.get('/api/public/:anonId', (req, res) => {
     FROM events e LEFT JOIN centers ct ON ct.id=e.center_id
     WHERE e.anon_id=? AND e.kind != 'access' ORDER BY e.seq`).all(req.params.anonId);
   if (!events.length) return res.status(404).json({ error: 'unknown id', code: 'unknown_id' });
-  res.json({ anon_id: req.params.anonId, events });
+  const c = db.prepare('SELECT demo FROM cases WHERE anon_id=?').get(req.params.anonId);
+  res.json({ anon_id: req.params.anonId, demo: c?.demo ? 1 : 0, events });
 });
 
 // --- Centres -----------------------------------------------------------------
@@ -1070,12 +1080,13 @@ app.get('/api/stats', (req, res) => {
       (SELECT status FROM events e WHERE e.anon_id=? AND e.status IS NOT NULL ORDER BY seq DESC LIMIT 1) AS status,
       (SELECT ts FROM events e WHERE e.anon_id=? AND kind NOT IN ('access') ORDER BY seq DESC LIMIT 1) AS last_seen,
       (SELECT COUNT(*) FROM events e WHERE e.anon_id=? AND kind='checkin') AS checkins,
+      (SELECT demo FROM cases c WHERE c.anon_id=?) AS demo,
       (SELECT ct.name FROM events e JOIN centers ct ON ct.id=e.center_id
          WHERE e.anon_id=? AND e.center_id IS NOT NULL ORDER BY seq DESC LIMIT 1) AS center,
       (SELECT ct.type FROM events e JOIN centers ct ON ct.id=e.center_id
          WHERE e.anon_id=? AND e.center_id IS NOT NULL ORDER BY seq DESC LIMIT 1) AS center_type`);
   const ctx = rows => rows.map(r => {
-    const c = ctxQ.get(r.anon_id, r.anon_id, r.anon_id, r.anon_id, r.anon_id) || {};
+    const c = ctxQ.get(r.anon_id, r.anon_id, r.anon_id, r.anon_id, r.anon_id, r.anon_id) || {};
     const seen = c.last_seen ? Math.floor((Date.now() - Date.parse(c.last_seen)) / 86400000) : null;
     return { ...r, ...c, status: c.status || 'unknown', days_since_seen: seen, trust: trust.get(r.anon_id) };
   });
@@ -1454,9 +1465,9 @@ app.post('/api/family/dependent', (req, res) => {
   const token = crypto.randomBytes(24).toString('base64url');
   const rejoin_key = crypto.randomBytes(12).toString('base64url');
   const pin = /^\d{6}$/.test(String(req.body?.pin || '')) ? String(req.body.pin) : newPin();
-  db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, pin_hash, rejoin_hash, origin, ip_hash, pow_bits)
-    VALUES (?,?,?,?,?,'self',?,?)`)
-    .run(child, sha256(token), new Date().toISOString(), hashPin(pin), sha256(rejoin_key), ipHash(req.ip), pow.bits);
+  db.prepare(`INSERT INTO cases (anon_id, token_hash, created_at, pin_hash, rejoin_hash, origin, ip_hash, pow_bits, demo)
+    VALUES (?,?,?,?,?,'self',?,?,?)`)
+    .run(child, sha256(token), new Date().toISOString(), hashPin(pin), sha256(rejoin_key), ipHash(req.ip), pow.bits, DEMO);
   // The child gets its own key: erasing the child erases the child, and a
   // guardian's key never opens it.
   createCaseKey(child);

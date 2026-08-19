@@ -178,6 +178,18 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   event ticks), `Donut` (status split), `.bar`/`.kpi` (per-facility rows, KPIs).
 - There is **no emergency alarm feature** (removed): no `/api/alert*` endpoints,
   no `has_alert` field. Legacy `alert` events in old chains stay untouched.
+- **Test records are labelled** (`cases.demo`, `DemoTag` in `App.tsx`,
+  `.demotag`): during the alpha most of the public table is us and `seed.js`, and
+  an anonymous register whose rows *might* be fiction is worse than one that says
+  which rows are. `RS_DEMO=1` (set on `refugee-api.service`) marks every case the
+  instance creates; the one-time migration in `db.js` marked all pre-existing
+  rows. It is a **per-instance** flag, never a request field — a client cannot
+  claim its own case is real, nor mark someone else's as fake — and it changes no
+  counting (the trust tiers already do that), only what the reader is told. The
+  chip is deliberately the quietest thing on the row (hairline outline, no fill,
+  no colour), and `alphaNote` in all 14 locales names it for people who never
+  hover a chip. Tests: `test records are marked by the instance, not by the
+  client`, `the test-record badge exists in every language`.
 - **Append-only event log**: never UPDATE/DELETE rows in `events`. Each event is
   hash-chained (`hash = sha256(prev_hash + canonical payload)`) → tamper-evident,
   publicly auditable via `GET /api/audit/:anonId`.

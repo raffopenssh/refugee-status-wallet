@@ -686,8 +686,13 @@ const CENTER_TYPES = ['reception', 'detention', 'federal_care', 'private', 'othe
 // without staff involvement.
 const CONFIRMS_NEEDED = Number(process.env.RS_CENTER_CONFIRMS ?? 3);
 
-function listCenters(lat, lon) {
-  const rows = db.prepare('SELECT * FROM centers ORDER BY country, type, name').all();
+// The list every client downloads and matches against locally. `all` keeps the
+// rejected rows for the review tool and for internal lookups (a check-in may
+// already reference one); everything user-facing gets them filtered out, or a
+// facility staff explicitly rejected would stay pickable forever.
+function listCenters(lat, lon, all = false) {
+  const rows = db.prepare('SELECT * FROM centers ORDER BY country, type, name').all()
+    .filter(r => all || r.status !== 'rejected');
   const conf = db.prepare('SELECT center_id, COUNT(*) n FROM center_confirmations GROUP BY center_id').all();
   const cmap = new Map(conf.map(r => [r.center_id, r.n]));
   const out = rows.map(r => ({

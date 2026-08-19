@@ -574,6 +574,14 @@ test('centers: staff can approve or reject a proposal outright', async () => {
   const staffKey = (await import('node:fs')).readFileSync(path.join(dir, 'staff-bootstrap.key'), 'utf8').trim();
   const ok = await j(await post(`/api/centers/${c.id}/review`, { approve: true }, { 'X-Staff-Key': staffKey }));
   assert.strictEqual(ok.status, 'confirmed');
+
+  // A rejected facility must leave the list. It stayed in it, marked
+  // "unconfirmed", which meant staff could reject a fake camp and it would still
+  // be offered by every phone's picker for ever.
+  const no = await j(await post(`/api/centers/${c.id}/review`, { approve: false }, { 'X-Staff-Key': staffKey }));
+  assert.strictEqual(no.status, 'rejected');
+  const list = await j(await fetch(`${B}/api/centers`));
+  assert.ok(!list.some(r => r.id === c.id), 'a rejected facility is not served to clients');
 });
 
 // The About page promises advisers see "the full case history including GPS,

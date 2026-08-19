@@ -3146,10 +3146,18 @@ function CenterPicker({ t, centers, setCenters, value, onChange, useGps, pos, lo
                 <div className="btnrow">
                   <button className="primary wide" onClick={() => setAdding(true)}>{t.locFarAdd}</button>
                 </div>
-                <button className="linkish" aria-expanded={showList}
-                  onClick={() => setShowList(v => !v)}>
-                  {showList ? t.locHideList : t.locOrList}
-                </button>
+                {/* Both of these answer "that is not where I am", so they belong
+                    to the card that made the claim, on one line. Retry used to
+                    sit below the card next to "continue without a facility",
+                    where two long German links stacked into what looked like
+                    two more sections of the form. */}
+                <div className="loc-far-acts">
+                  <button className="linkish" aria-expanded={showList}
+                    onClick={() => setShowList(v => !v)}>
+                    {showList ? t.locHideList : t.locOrList}
+                  </button>
+                  {useGps && <button className="linkish" onClick={() => detect(true)}>{t.locRetry}</button>}
+                </div>
               </div>
             </div>
           )}
@@ -3185,9 +3193,14 @@ function CenterPicker({ t, centers, setCenters, value, onChange, useGps, pos, lo
               two are recoveries and read as links. "—" is now a sentence. */}
           {!adding && (
             <div className="picker-acts">
-              {!elsewhere &&
-                <button className="sm" onClick={() => setAdding(true)}>{t.centerOther}</button>}
-              {useGps && <button className="linkish" onClick={() => detect(true)}>{t.locRetry}</button>}
+              {!elsewhere && <>
+                <button className="sm" onClick={() => setAdding(true)}>{t.centerOther}</button>
+                {useGps && <button className="linkish" onClick={() => detect(true)}>{t.locRetry}</button>}
+              </>}
+              {/* Not a privacy opt-out — that is the location toggle below. This
+                  is the honest answer "none": a private flat, a night on the
+                  road, a place the person does not want on a public map. The
+                  check-in counts either way, so the label states the effect. */}
               <button className="linkish" onClick={clear}>{t.locNoFacility}</button>
             </div>
           )}

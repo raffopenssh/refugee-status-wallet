@@ -8,7 +8,7 @@ import { enqueue, flushQueue, getQueue, wipeLocal } from './offline';
 import { verifyProof, type ProofPayload } from './proof';
 import { solvePow, deviceHeaders } from './pow';
 import { saveBlob, shareFile, shareText, saveUrl, canShareFiles, canShareText, platform, qrCardPng } from './save';
-import { matchCenters, coarse } from './geo';
+import { matchCenters, coarse, FAR_M } from './geo';
 import { stripJpegMeta } from './exif';
 import { useRoute, navigate } from './route';
 import { creds, credsCameFromQuery, scrubUrl, credLink, shareLink, caseLink } from './link';
@@ -164,6 +164,12 @@ function eventNote(e: any) {
   // date is shown in their locale.
   const c = e.kind === 'consent' && /^share code (\S+) (?:issued, expires (\S+)|revoked)$/.exec(e.note);
   if (c) return c[2] ? `${c[1]} · ${fmtT(c[2])}` : c[1];
+  // "proposed facility: Notquartier Turnhalle" — the English prefix is chain
+  // text and stays in the chain; the card already says "Facility proposed" in
+  // the reader's language above it, so repeating it in English adds nothing and
+  // reads as a leak of our internals.
+  const f = e.kind === 'center_proposed' && /^proposed facility: (.+)$/.exec(e.note);
+  if (f) return f[1];
   return e.note;
 }
 
@@ -350,7 +356,7 @@ function Receipt({ t, entry, queued, onClose }: {
         <div className="rc-title">{queued ? t.rcQueued : t.rcSaved}</div>
         <div className="rc-facts">
           <span className="chip">{t['st_' + entry.status] || entry.status}</span>
-          {entry.center && <span className="chip">{entry.center}</span>}
+          {entry.center && <span className="chip chip-place">{entry.center}</span>}
           {/* No "with your location" chip any more: it would describe something
               that did not happen. The facility chip above IS the location half of
               this receipt, and it is what was actually recorded. */}
@@ -412,7 +418,7 @@ function LastCheckin({ t, tx, entry }: { t: Record<string, string>; tx: (k: stri
       <b>{t.lastTitle}: {when}</b>
       <div className="rc-facts">
         <span className="chip">{t['st_' + entry.status] || entry.status}</span>
-        {entry.center && <span className="chip">{entry.center}</span>}
+        {entry.center && <span className="chip chip-place">{entry.center}</span>}
       </div>
       <span>{fmtT(entry.ts)}</span>
       {days >= 7 && <span className="stale-note">{tx('lastStale')}</span>}
@@ -690,7 +696,11 @@ export default function App() {
       <nav>
         {(['public', 'mycase', 'centers', 'help'] as Tab[]).map(x =>
           <button key={x} className={tab === x ? 'on' : ''} aria-current={tab === x} onClick={() => setTab(x)}>
-            <Icon name={x} />{x === 'centers' ? t.centers : t[x as 'public']}
+            {/* The tab bar has ~78px per tab on a 360px phone, so it gets its own
+                short labels (`tabPublic`); "Public table"/"Öffentliche Tabelle"
+                wrapped onto two lines and pushed the bar over the fold. The long
+                name still heads the table itself and the CSV button. */}
+            <Icon name={x} />{x === 'centers' ? t.centers : x === 'public' ? t.tabPublic : t[x as 'mycase']}
           </button>)}
       </nav>
       {tab === 'public' && <>
@@ -1830,11 +1840,16 @@ function MyCase({ t, route, presetId, rejoinKey, inviteKey, onHelper }: { t: Rec
   // facility picker uses it to work out where the person actually is. Asking
   // the phone twice would mean two permission prompts and two GPS warm-ups.
   const [pos, setPos] = useState<{ lat: number; lon: number } | null>(null);
-  const locate = async (): Promise<{ lat: number; lon: number } | null> => {
+  // `fresh` is what "try my location again" needs: a cached fix is exactly the
+  // wrong answer for someone who just walked out of the building, or whose first
+  // fix came off a wifi lookup in the wrong town. Without it the retry button
+  // re-ran the match against the same coordinates and looked broken.
+  const locate = async (fresh = false): Promise<{ lat: number; lon: number } | null> => {
     if (!navigator.geolocation) return null;
     try {
       const p = await new Promise<GeolocationPosition>((ok, no) =>
-        navigator.geolocation.getCurrentPosition(ok, no, { timeout: 8000, maximumAge: 60000 }));
+        navigator.geolocation.getCurrentPosition(ok, no,
+          { timeout: fresh ? 15000 : 8000, maximumAge: fresh ? 0 : 60000, enableHighAccuracy: fresh }));
       // Rounded here, at the only point where a precise fix exists, so no other
       // part of the app can leak what it never receives (~110 m, see geo.ts).
       //
@@ -2966,21 +2981,22 @@ function CenterPicker({ t, centers, setCenters, value, onChange, useGps, pos, lo
   t: Record<string, string>; centers: Center[]; setCenters: (c: Center[]) => void;
   value: string; onChange: (v: string) => void; useGps: boolean;
   pos: { lat: number; lon: number } | null;
-  locate: () => Promise<{ lat: number; lon: number } | null>;
+  locate: (fresh?: boolean) => Promise<{ lat: number; lon: number } | null>;
   anonId: string; token: string;
 }) {
   const [state, setState] = useState<'idle' | 'locating' | 'guess' | 'nomatch' | 'manual'>('idle');
   const [guess, setGuess] = useState<Center | null>(null);
   const [nearest, setNearest] = useState<Center[]>([]);
   const [adding, setAdding] = useState(false);
+  const [showList, setShowList] = useState(false);
   const [q, setQ] = useState('');
   const [msg, setMsg] = useState('');
   const asked = useRef(false);
   const hdrs = { 'Content-Type': 'application/json', 'X-Case-Token': token };
 
-  const detect = async () => {
-    setState('locating'); setMsg(''); setGuess(null);
-    const p = pos || (await locate());
+  const detect = async (fresh = false) => {
+    setState('locating'); setMsg(''); setGuess(null); setShowList(false);
+    const p = (!fresh && pos) || (await locate(fresh));
     if (!p) { setState('nomatch'); return; }
     // Matched here, on the device: the coordinates are never sent. See geo.ts.
     // Without the list there is no haystack, so say nothing rather than "no
@@ -2994,6 +3010,16 @@ function CenterPicker({ t, centers, setCenters, value, onChange, useGps, pos, lo
     if (d.match) { setGuess(d.match); setState('guess'); }
     else setState('nomatch');
   };
+
+  // How far the nearest thing we know about is. Null when there is no fix, which
+  // is a different situation from "far away" and must not be dressed up as one.
+  const far = nearest.length && nearest[0].distance_m != null ? nearest[0].distance_m! : null;
+  // "Somewhere else entirely." One matched facility is 900 m away at most, so
+  // anything past a few kilometres means the nearest known place is not walkable
+  // and almost certainly not where this person is: a village, a private flat, a
+  // country we have not seeded. FAR_M is deliberately generous — inside it the
+  // list is still plausibly the answer, so the list stays first.
+  const elsewhere = state === 'nomatch' && useGps && far != null && far > FAR_M;
 
   // Detect once, automatically, but only if the person left GPS on and has not
   // already picked a facility by hand.
@@ -3068,60 +3094,103 @@ function CenterPicker({ t, centers, setCenters, value, onChange, useGps, pos, lo
         </div>
       )}
 
-      {/* Chosen: a calm confirmed row with a drawn tick, and one tap to change. */}
+      {/* Chosen: one calm block, not three. Name, the facts as chips, and — when
+          the facility is a community proposal — the corroboration offer folded
+          into the same card. It used to be a card, then a second bordered box
+          repeating that the place was unconfirmed, then a third line of bold
+          green success text: two thirds of a phone screen to say "Testhaus
+          Bergdorf". Changing the place is a link, not a button, because it is
+          the rare action here. */}
       {selected && state !== 'guess' && state !== 'locating' && (
         <div className="loc-card chosen pop">
           <span className="loc-ic ok"><PinIcon done /></span>
           <div className="loc-body">
-            <div className="loc-title">{selected.name}</div>
+            <div className="loc-row">
+              <div className="loc-title">{selected.name}</div>
+              <button className="loc-change" onClick={clear}>{t.locChange}</button>
+            </div>
             <div className="loc-meta">
               {selected.distance_m != null && <span className="chip">{fmtDist(selected.distance_m)}</span>}
               <span className="chip">{t['ck_' + selected.type] || selected.type}</span>
               {selected.status === 'proposed' && <span className="chip warn">{t.centerProposed}</span>}
             </div>
+            {/* A facility somebody else proposed can be corroborated by anyone
+                standing in it — three independent confirmations promote it. */}
+            {selected.status === 'proposed' && (
+              <div className="loc-confirm">
+                <span className="hint">{t.centerProposedHint}</span>
+                <button className="sm" onClick={() => confirmExisting(selected)}>{t.centerConfirmBtn}</button>
+              </div>
+            )}
           </div>
-          <button className="sm ghost" onClick={clear}>{t.locNotHere}</button>
         </div>
       )}
 
       {!selected && (state === 'manual' || state === 'nomatch' || state === 'idle') && (
         <div className="fade-in">
-          {state === 'nomatch' && (
+          {/* Standing far from everything we know is not an error, it is the
+              ordinary situation of someone in a small facility, a private flat or
+              a country we have not seeded. So the offer to name the place comes
+              *first*, above the list: a list of facilities hundreds of kilometres
+              away is not an answer to "where are you?", and making people scroll
+              past six wrong answers to reach a grey "not in the list" link taught
+              them the honest answer was not on offer. */}
+          {elsewhere && !adding && (
+            <div className="loc-far pop">
+              <span className="loc-ic"><PinIcon /></span>
+              <div className="loc-body">
+                <div className="loc-title">{t.locFarTitle}</div>
+                <p className="loc-farsub">
+                  {far != null ? t.locFarSub.replace('{d}', fmtDist(far)) : t.locNoMatch}
+                </p>
+                <div className="btnrow">
+                  <button className="primary wide" onClick={() => setAdding(true)}>{t.locFarAdd}</button>
+                </div>
+                <button className="linkish" aria-expanded={showList}
+                  onClick={() => setShowList(v => !v)}>
+                  {showList ? t.locHideList : t.locOrList}
+                </button>
+              </div>
+            </div>
+          )}
+          {state === 'nomatch' && !elsewhere && (
             <p className="hint">{useGps ? t.locNoMatch : t.locOff}</p>
           )}
-          <input className="searchbox" value={q} onChange={e => setQ(e.target.value)}
-            placeholder={t.centerSearch} />
-          <div className="opt-list">
-            {list.map((c, i) => (
-              <button key={c.id} className="opt" style={{ animationDelay: `${i * 35}ms` }}
-                onClick={() => accept(c)}>
-                <span className="opt-ic"><PinIcon /></span>
-                <span className="opt-main">
-                  <span className="opt-name">{c.name}</span>
-                  <span className="opt-sub">
-                    {t['ck_' + c.type] || c.type}
-                    {c.status === 'proposed' ? ` \u00b7 ${t.centerProposed}` : ''}
-                  </span>
-                </span>
-                {c.distance_m != null && <span className="chip">{fmtDist(c.distance_m)}</span>}
-              </button>
-            ))}
-            {!list.length && <p className="hint">{t.locNoMatch}</p>}
-          </div>
-          <div className="btnrow">
-            <button className="sm ghost" onClick={detect}>{t.locRetry}</button>
-            <button className="sm ghost" onClick={() => setAdding(a => !a)}>{t.centerOther}</button>
-            <button className="sm ghost" onClick={clear}>{t.none}</button>
-          </div>
-        </div>
-      )}
-
-      {/* A facility somebody else proposed can be corroborated by anyone who is
-          standing in it — three independent confirmations promote it. */}
-      {selected?.status === 'proposed' && (
-        <div className="loc-note fade-in">
-          <p className="hint">{t.centerProposedHint}</p>
-          <button className="sm" onClick={() => confirmExisting(selected)}>{t.centerConfirmBtn}</button>
+          {(!elsewhere || showList) && !adding && (
+            <div className={elsewhere ? 'grow' : undefined}>
+              <input className="searchbox" value={q} onChange={e => setQ(e.target.value)}
+                placeholder={t.centerSearch} aria-label={t.centerSearch} />
+              <div className="opt-list">
+                {list.map((c, i) => (
+                  <button key={c.id} className="opt" style={{ animationDelay: `${i * 35}ms` }}
+                    onClick={() => accept(c)}>
+                    <span className="opt-ic"><PinIcon /></span>
+                    <span className="opt-main">
+                      <span className="opt-name">{c.name}</span>
+                      <span className="opt-sub">
+                        {t['ck_' + c.type] || c.type}
+                        {c.status === 'proposed' ? ` \u00b7 ${t.centerProposed}` : ''}
+                      </span>
+                    </span>
+                    {c.distance_m != null && <span className="chip">{fmtDist(c.distance_m)}</span>}
+                  </button>
+                ))}
+                {!list.length && <p className="hint">{t.locNoMatch}</p>}
+              </div>
+            </div>
+          )}
+          {/* Three actions of very different weight used to sit in one row of
+              identical grey buttons, all three too small to be sure of on a
+              phone. "Add" creates something and keeps a real button; the other
+              two are recoveries and read as links. "—" is now a sentence. */}
+          {!adding && (
+            <div className="picker-acts">
+              {!elsewhere &&
+                <button className="sm" onClick={() => setAdding(true)}>{t.centerOther}</button>}
+              {useGps && <button className="linkish" onClick={() => detect(true)}>{t.locRetry}</button>}
+              <button className="linkish" onClick={clear}>{t.locNoFacility}</button>
+            </div>
+          )}
         </div>
       )}
 
@@ -3134,23 +3203,50 @@ function CenterPicker({ t, centers, setCenters, value, onChange, useGps, pos, lo
             setMsg(t.centerAdded);
           }} />
       )}
-      {msg && <p className={msg === t.centerConfirmed || msg === t.centerAdded ? 'ok' : 'err'}>{msg}</p>}
+      {/* Result of a proposal/confirmation: a quiet line under the card. It was
+          three lines of bold accent text, which made a successful, ordinary
+          action look like an incident. */}
+      {msg && <p className={`picker-msg ${msg === t.centerConfirmed || msg === t.centerAdded ? 'ok' : 'err'}`}>{msg}</p>}
     </div>
   );
 }
 
+// --- Naming a facility that is not in the list --------------------------------
+//
+// Everything else in this app is designed so that a position never leaves the
+// phone. This is the one screen where one does, and the difference is that here
+// the position is not a fact about the person — it is the address of a building
+// they are choosing to put on a public map for the next person who arrives.
+//
+// GDPR, without getting in the way: the lawful basis is consent (Art. 6(1)(a)),
+// and consent has to be informed and unambiguous, which means the person must
+// know *before* they tap what will be published and what will not. So the facts
+// are stated on the form, in the order that matters, in plain language — and
+// then the tap itself is the consent. No checkbox to tick, no dialog to dismiss,
+// no second confirmation: a consent wall in front of a two-field form is how you
+// get people to click through without reading, which is worse compliance and a
+// worse product. Nothing here is special-category data (no Art. 9 gate, unlike a
+// photographed decision): it is a place name and a rounded coordinate.
 function AddCenter({ t, anonId, token, pos, locate, onAdded, onCancel }: {
   t: Record<string, string>; anonId: string; token: string;
   pos: { lat: number; lon: number } | null;
-  locate: () => Promise<{ lat: number; lon: number } | null>;
+  locate: (fresh?: boolean) => Promise<{ lat: number; lon: number } | null>;
   onAdded: (c: Center) => void; onCancel: () => void;
 }) {
   const [name, setName] = useState('');
-  const [kind, setKind] = useState('reception');
+  const [kind, setKind] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  // The form appears in place of the list, so the caret has to move with it:
+  // otherwise the keyboard stays closed and the first field looks decorative.
+  useEffect(() => { nameRef.current?.focus(); }, []);
+
+  const ok = name.trim().length >= 3 && !!kind;
 
   const submit = async () => {
+    if (!ok) return;
     setBusy(true); setErr('');
     const p = pos || (await locate());
     if (!p) { setErr(t.centerNeedGps); setBusy(false); return; }
@@ -3171,20 +3267,61 @@ function AddCenter({ t, anonId, token, pos, locate, onAdded, onCancel }: {
     if (r.ok) onAdded(await r.json()); else setErr(errMsg(t, await r.json()));
   };
 
+  const KINDS = ['reception', 'detention', 'federal_care', 'private', 'other'];
+
   return (
-    <div className="loc-note grow">
-      <h4>{t.centerAdd}</h4>
-      <p className="hint">{t.centerAddHint}</p>
-      <label>{t.centerName}</label>
-      <input value={name} onChange={e => setName(e.target.value)} maxLength={120} />
-      <label>{t.centerKind}</label>
-      <select value={kind} onChange={e => setKind(e.target.value)}>
-        {['reception', 'detention', 'federal_care', 'private', 'other'].map(k =>
-          <option key={k} value={k}>{t['ck_' + k]}</option>)}
-      </select>
+    <div className="addcenter grow">
+      <div className="ac-head">
+        <span className="loc-ic"><PinIcon /></span>
+        <div>
+          <h4>{t.centerAdd}</h4>
+          <p className="ac-lede">{t.centerAddLede}</p>
+        </div>
+      </div>
+
+      <label htmlFor="ac-name">{t.centerName}</label>
+      <input id="ac-name" ref={nameRef} value={name} maxLength={120}
+        onChange={e => setName(e.target.value)}
+        placeholder={t.centerNamePh} enterKeyHint="next" autoComplete="off"
+        onKeyDown={e => { if (e.key === 'Enter' && ok) submit(); }} />
+      <p className="hint ac-hint">{t.centerNameHint}</p>
+
+      {/* A native select hides four of five options behind a tap and reads back
+          "reception" to someone who has never seen the word. Five big labelled
+          choices, nothing preselected: guessing on the user's behalf is how a
+          detention centre ends up on the map as a reception centre. */}
+      <fieldset className="ac-kinds">
+        <legend>{t.centerKind}</legend>
+        <div className="ac-chips" role="radiogroup" aria-label={t.centerKind}>
+          {KINDS.map(k => (
+            <button key={k} type="button" role="radio" aria-checked={kind === k}
+              className={`ac-chip ${kind === k ? 'on' : ''}`} onClick={() => setKind(k)}>
+              {t['ck_' + k]}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      {/* Informed consent, in two lines, immediately above the button.
+          Earlier this was two bulleted lists — "published" and "not published" —
+          which is the shape of a privacy policy, not of a form. Listing our
+          restraint at every turn has a cost: it takes a screen and a half, it
+          pushes the button below the fold, and a page that keeps insisting on
+          what it does not do starts to read as a page with something to hide.
+          What consent actually needs is the one fact that changes the decision:
+          what becomes public, and that it is not attached to this person. The
+          full account belongs in the privacy notice, and is one tap away. */}
+      <p className="ac-privacy">
+        {t.centerAddPub}{' '}
+        <a href="#/datenschutz/daten-3-1">{t.centerAddLegalLink}</a>
+      </p>
+
       <div className="btnrow">
-        <button className="primary sm" disabled={busy || name.trim().length < 3} onClick={submit}>{t.centerAddBtn}</button>
-        <button className="sm ghost" onClick={onCancel}>{t.back}</button>
+        <button className={`primary wide ${busy ? 'busy' : ''}`} disabled={!ok || busy}
+          onClick={submit}>{t.centerAddBtn}</button>
+      </div>
+      <div className="picker-acts">
+        <button className="linkish" onClick={onCancel}>{t.back}</button>
       </div>
       {err && <p className="err">{err}</p>}
     </div>

@@ -52,6 +52,43 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   stored as `sha256(center_id|anon_id)` — enough to stop double voting, not
   enough to read back a case. The proposal lands in the proposer's chain as
   `center_proposed` with the name only, no coordinates.
+- **"I am somewhere else entirely"**: when the nearest known facility is further
+  than `FAR_M` (5 km, `geo.ts`) the picker does not open with a list of camps in
+  other towns. `elsewhere` swaps the order: an accent card states the distance and
+  offers **"add the place I am in"** as the primary button, with the list demoted
+  to a link (`locOrList`). Inside `FAR_M` the list comes first, as before — the
+  nearest place is then plausibly the answer. `locRetry` calls `detect(true)`,
+  which takes a **fresh** fix (`maximumAge: 0`); with the cached `pos` the retry
+  re-matched the same coordinates and looked broken.
+- **`AddCenter` is a form, not a consent wall.** GDPR basis is consent
+  (Art. 6(1)(a)) and the tap *is* the consent: one line above the button says what
+  becomes public (name, kind, ~110 m position) and that nothing links the entry to
+  the case, with a link to Datenschutz 3.1 for the rest. It used to be two
+  bulleted lists ("published" / "not published") which pushed the button below the
+  fold — restating our restraint at every step is not more compliant, it is a
+  screen and a half people scroll past. **No Art. 9 gate here**: a place name and
+  a rounded coordinate are not special-category data (unlike a photographed
+  decision, which keeps its gate). The kind of place is five labelled radio
+  chips, nothing preselected — a `<select>` defaulting to "reception" is how a
+  detention centre lands on the public map as a reception centre.
+- **Picker compactness rules** (a phone screen is the budget): the chosen facility
+  is *one* card — name + `locChange` link on one baseline row, chips, and the
+  proposed-facility confirmation folded in below a hairline. Not a card, then a
+  second box repeating "unconfirmed", then a third line of bold green success
+  text. `centerAdded`/`centerName` were trimmed for the same reason (the card
+  already carries the `unconfirmed` chip and the hint).
+- **Overflow rules learned on a real Android phone** (test at 360px, `.wrap` has
+  `overflow-x: clip`, so damage shows as truncation, not a scrollbar):
+  `.chip` is `max-width: 100%` + ellipsis, but a facility name is a *fact* and
+  gets `.chip-place` (wraps, never truncates) — the receipt exists so the person
+  can check we recorded the right place. `h1` is `clamp(17px, 5.3vw, 20px)`:
+  "refugeestatus.eu" has no break opportunity and ran under the language picker.
+  The bottom tab bar has its own short labels (`tabPublic`), because
+  "Öffentliche Tabelle" wrapped to two lines. `.accline.quiet .acc-s` wraps:
+  its sentence is the whole point of the line.
+- `.linkish` + `.picker-acts`: link-weight actions inside a form. A `.btnrow` of
+  three `ghost` buttons on a phone stretched each to a third of the width, so
+  "—" (now `locNoFacility`, a sentence) looked like a main action.
 - **About page** (`web/src/About.tsx`, footer + Help): DE/EN toggle, explains
   the mechanism and the flows for each kind of user (refugees, NGOs/lawyers,
   staff, public/press) plus what the project deliberately cannot do. Prose

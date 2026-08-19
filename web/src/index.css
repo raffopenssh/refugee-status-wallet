@@ -72,7 +72,11 @@ header {
   margin-bottom: 2px;
 }
 h1 {
-  font-size: 20px;
+  /* "refugeestatus.eu" plus the language picker is exactly the width of a small
+     Android phone, and there is no break opportunity inside the word, so at
+     360px the title used to run under the picker and lose its last letters.
+     clamp() shrinks the wordmark instead of clipping it. */
+  font-size: clamp(17px, 5.3vw, 20px);
   font-weight: 700;
   margin: 0;
   letter-spacing: -0.025em;
@@ -93,7 +97,7 @@ h1 span {
 }
 header select {
   width: auto;
-  max-width: 42vw;
+  max-width: 38vw;
   flex: none;
   margin: 0;
   padding: 7px 30px 7px 12px;
@@ -523,6 +527,8 @@ p.warn { color: var(--warn); font-size: 12.5px; line-height: 1.5; background: va
 /* --- "has anyone looked at my case?" on the home screen ------------------- */
 .accline {
   width: 100%; margin-top: 12px;
+  /* buttons are nowrap by default; this one holds a sentence */
+  white-space: normal;
   display: flex; align-items: center; gap: 12px;
   min-height: 52px; padding: 8px 12px;
   background: var(--surface-2); border: 1px solid var(--line);
@@ -537,11 +543,16 @@ p.warn { color: var(--warn); font-size: 12.5px; line-height: 1.5; background: va
 }
 .accline .acc-ic svg { width: 14px; height: 14px; }
 .acc-txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
-.acc-t { font-size: 13.5px; font-weight: 600; line-height: 1.3; }
+.acc-t { font-size: 13.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .acc-s {
   font-size: 12px; color: var(--muted); line-height: 1.35;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
 }
+/* Nothing has happened yet: the sub-line is a whole sentence ("if anyone else
+   opens it, it appears here"), and truncating it at "if anyone else op…" hides
+   the only thing it was there to say. When something *has* happened the line is
+   a key reference and a time, which are short and must not wrap. */
+.accline.quiet .acc-s { white-space: normal; overflow: visible; }
 .keyinline { color: var(--fg-soft); }
 .acc-n {
   flex: none; min-width: 22px; padding: 1px 6px; border-radius: var(--r-full);
@@ -974,10 +985,36 @@ button.busy::after {
   border-radius: var(--r-md); box-shadow: var(--sh-1);
 }
 .loc-card.locating { align-items: center; border-style: dashed; background: var(--surface-2); }
-.loc-card.chosen { border-color: rgba(10, 125, 95, 0.35); background: var(--accent-soft); align-items: center; }
-.loc-card.chosen > button { margin-inline-start: auto; flex: none; }
+.loc-card.chosen {
+  border-color: rgba(10, 125, 95, 0.35); background: var(--accent-soft);
+  align-items: flex-start; padding: 11px 13px;
+}
+/* Name and the change link share one baseline row, so the card is as tall as
+   its content and not as tall as a nowrap button. */
+.loc-row { display: flex; align-items: baseline; gap: 10px; }
+.loc-row .loc-title { flex: 1 1 auto; min-width: 0; }
+.loc-change {
+  flex: none; background: none; border: 0; box-shadow: none; padding: 0;
+  min-height: 0; font-size: 12.5px; font-weight: 600; color: var(--accent-ink);
+  text-decoration: underline; text-underline-offset: 3px;
+  /* still a 44px target, without a 44px box: the padding is invisible */
+  position: relative;
+}
+.loc-change::after { content: ''; position: absolute; inset: -14px -10px; }
+.loc-change:hover { background: none; color: var(--accent); }
+.loc-card.chosen .loc-meta { margin: 5px 0 0; }
+/* A proposed facility's corroboration offer lives inside the card it is about,
+   on one line where the width allows it. */
+.loc-confirm {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+  margin-top: 9px; padding-top: 9px;
+  border-top: 1px solid rgba(6, 97, 74, 0.14);
+}
+.loc-confirm .hint { flex: 1 1 160px; min-width: 0; }
+.loc-confirm button { flex: 0 1 auto; background: rgba(255, 255, 255, 0.75); }
+.picker-msg { margin: 8px 0 0; font-size: 12.5px; font-weight: 550; }
 .loc-body { flex: 1; min-width: 0; }
-.loc-title { font-weight: 600; font-size: 15px; line-height: 1.35; color: var(--fg); }
+.loc-title { font-weight: 600; font-size: 15px; line-height: 1.35; color: var(--fg); overflow-wrap: anywhere; }
 .loc-sub { font-size: 12.5px; color: var(--muted); }
 .loc-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
 .loc-ic { color: var(--accent); display: flex; padding-top: 2px; }
@@ -995,9 +1032,19 @@ button.busy::after {
   border-radius: var(--r-full); background: var(--surface-2);
   border: 1px solid var(--line); color: var(--fg-soft);
   font-size: 11.5px; font-weight: 500; white-space: nowrap;
+  /* Facility names are long ("Containerdorf Flughafen Wien-Schwechat (Cargo
+     Nord)") and a nowrap pill happily walked off the right edge of a 360px
+     phone. It may never be wider than its row; the full name is one line below
+     in the timeline anyway. */
+  max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis;
 }
 .loc-card.chosen .chip { background: rgba(255, 255, 255, 0.7); border-color: rgba(6, 97, 74, 0.18); }
 .chip.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
+/* A facility name is a fact, not a tag: it may wrap over two lines rather than
+   be truncated. "Containerdorf Flughafen Wien-Schwechat (Cargo…" is the one
+   thing on the receipt that has to be readable in full — the person is checking
+   that we recorded the right place. */
+.chip.chip-place { white-space: normal; overflow: visible; text-align: start; line-height: 1.4; padding: 3px 10px; }
 
 .searchbox { margin-top: 4px; }
 
@@ -1016,6 +1063,77 @@ button.busy::after {
 .opt-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .opt-name { font-size: 14px; font-weight: 500; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .opt-sub { font-size: 11.5px; color: var(--muted); }
+
+/* A link-weight action inside a form. Not a ghost button: three grey ghost
+   buttons in a row all looked equally like the main action, and on a phone
+   .btnrow stretched each of them to a third of the width, which is how "—"
+   ended up as a full-size mystery control. */
+.linkish {
+  background: none; border: 0; box-shadow: none; padding: 8px 2px;
+  min-height: 44px; color: var(--accent-ink); font-size: 13.5px; font-weight: 600;
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px;
+  white-space: normal; text-align: start;
+}
+.linkish:hover { background: none; border-color: transparent; color: var(--accent); }
+.picker-acts {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px;
+  margin-top: 10px;
+}
+.picker-acts > button.sm { min-height: 40px; }
+
+/* --- "you are somewhere else entirely" ------------------------------------
+   Shown instead of a list of facilities in other towns. It is an offer, not a
+   failure: accent border, the create action as the primary button, and the list
+   demoted to a link underneath for the case where the nearest place really is
+   the right one. */
+.loc-far {
+  display: flex; align-items: flex-start; gap: 12px;
+  margin: 6px 0 4px; padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+.loc-far .btnrow { margin-top: 12px; }
+.loc-farsub { margin: 4px 0 0; font-size: 12.5px; color: var(--fg-soft); line-height: 1.5; }
+.loc-far .linkish { margin-top: 2px; }
+
+/* --- naming a facility ----------------------------------------------------
+   A real form, not a disclosure notice with fields at the bottom. The two
+   privacy lists are part of the form's typography (they are what makes the tap
+   informed consent), so they are quiet and short rather than a boxed warning
+   people learn to skip. */
+.addcenter {
+  margin: 8px 0 4px; padding: 14px;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-lg); box-shadow: var(--sh-1);
+}
+.ac-head { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
+.ac-head h4 { margin: 0; font-size: 15.5px; letter-spacing: -0.01em; }
+.ac-lede { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.addcenter label { margin-top: 8px; }
+.ac-hint { margin-top: 5px; }
+.ac-kinds { border: 0; padding: 0; margin: 12px 0 0; min-width: 0; }
+.ac-kinds legend {
+  padding: 0; font-size: 12px; font-weight: 700; color: var(--faint);
+  text-transform: uppercase; letter-spacing: 0.06em;
+}
+/* Five choices in two columns where the words fit, so the form is a form and
+   not a stack of five full-width buttons taking half the screen. */
+.ac-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ac-chip {
+  flex: 1 1 calc(50% - 6px); min-width: 0; min-height: 42px; padding: 7px 12px;
+  font-size: 13px; font-weight: 550; white-space: normal; line-height: 1.25;
+  border-radius: var(--r-md); color: var(--fg-soft);
+}
+.ac-chip.on {
+  background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  color: var(--accent-ink); font-weight: 650;
+}
+.ac-privacy {
+  margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--line-soft);
+  font-size: 12px; color: var(--muted); line-height: 1.55;
+}
+.ac-privacy a { color: var(--accent-ink); }
 
 /* radar: three rings breathing outward under a steady dot */
 .radar { flex: none; overflow: visible; }

@@ -36,6 +36,14 @@ export function distM(aLat: number, aLon: number, bLat: number, bLon: number): n
 // Kept in step with MATCH_M on the server.
 export const MATCH_M = 900;
 
+// Past this, the nearest known facility is not somewhere you could be standing:
+// it is in another town. The picker uses it to decide whether a list of known
+// places is still a plausible answer, or whether the honest offer is "name the
+// place you are in". 5 km, so a large compound, an outlying annex or a bad urban
+// fix still lands inside the list rather than pushing someone to create a
+// duplicate facility.
+export const FAR_M = 5000;
+
 type WithDist<T> = T & { distance_m: number | null; near?: boolean };
 
 // Sorted by distance, nearest first; facilities without coordinates sink to the

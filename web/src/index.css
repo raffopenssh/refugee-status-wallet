@@ -1079,6 +1079,9 @@ button.busy::after {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px;
   margin-top: 10px;
 }
+/* The two recovery links sat one under the other with 44px of tap padding each,
+   which read as two separate sections. Same row where they fit. */
+.picker-acts .linkish { padding-block: 6px; min-height: 40px; }
 .picker-acts > button.sm { min-height: 40px; }
 
 /* --- "you are somewhere else entirely" ------------------------------------
@@ -1094,6 +1097,10 @@ button.busy::after {
   background: color-mix(in srgb, var(--accent) 5%, var(--surface));
 }
 .loc-far .btnrow { margin-top: 12px; }
+/* German is 30% longer than English and this button carries a sentence ("Den Ort
+   eintragen, an dem ich bin"). Buttons are nowrap by default, and `.btnrow`'s
+   `flex: 1 1 auto` on a phone let the text run out of the pill. */
+.loc-far .btnrow button { white-space: normal; line-height: 1.3; min-height: 48px; }
 .loc-farsub { margin: 4px 0 0; font-size: 12.5px; color: var(--fg-soft); line-height: 1.5; }
 .loc-far .linkish { margin-top: 2px; }
 

@@ -48,7 +48,9 @@ consent share codes for NGOs. Public sees only anonymous aggregates.
   check-ins immediately but marked everywhere. `POST /api/centers/:id/confirm`
   counts only people whose own GPS is inside the radius; `RS_CENTER_CONFIRMS`
   (default 3) independent confirmations promote it to `confirmed`, or staff
-  decide via `POST /api/centers/:id/review` (`X-Staff-Key`). Confirmations are
+  decide via `POST /api/centers/:id/review` (`X-Staff-Key`); `status='rejected'`
+  rows are filtered out of `listCenters()` (pass `all` for the review tool) —
+  otherwise a rejected facility stays pickable for ever. Confirmations are
   stored as `sha256(center_id|anon_id)` — enough to stop double voting, not
   enough to read back a case. The proposal lands in the proposer's chain as
   `center_proposed` with the name only, no coordinates.

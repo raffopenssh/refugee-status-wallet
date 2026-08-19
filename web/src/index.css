@@ -1141,6 +1141,11 @@ button.busy::after {
   font-size: 12px; color: var(--muted); line-height: 1.55;
 }
 .ac-privacy a { color: var(--accent-ink); }
+/* A 900px-wide green bar is a mobile shape. Desktop keeps the weight, not the
+   whole row — same rule as the case-home primary action. */
+@media (min-width: 640px) {
+  .addcenter .btnrow .wide { width: auto; min-width: 240px; flex: 0 0 auto; }
+}
 
 /* radar: three rings breathing outward under a steady dot */
 .radar { flex: none; overflow: visible; }

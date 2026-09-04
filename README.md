@@ -8,6 +8,9 @@ person's explicit consent.
 
 **ALPHA** — early test version. Not a substitute for legal counsel.
 
+Open source under the [MIT licence](LICENSE); third-party data sources are
+listed below the licence text and on the in-app page `#/license`.
+
 ## Who uses it, and how
 
 ### Refugee

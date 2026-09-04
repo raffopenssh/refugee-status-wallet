@@ -683,6 +683,7 @@ footer { color: var(--faint); font-size: 12px; margin-top: 36px; line-height: 1.
 .legal-links { margin-top: 8px; }
 .legal-links a { color: var(--muted); text-decoration: none; cursor: pointer; border-bottom: 1px solid var(--line); }
 .legal-links a:hover { color: var(--fg-soft); }
+.copyline { margin-top: 6px; }
 .legal h2 { font-size: 18px; margin-top: 0; }
 .legal h3 { font-size: 13px; margin: 20px 0 4px; color: var(--fg); text-transform: none; letter-spacing: 0; }
 .legal p { font-size: 14px; line-height: 1.6; color: var(--fg-soft); margin: 6px 0; }

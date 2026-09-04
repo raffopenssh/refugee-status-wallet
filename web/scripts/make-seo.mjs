@@ -36,6 +36,14 @@ ${alts}
 // No entries for #/about, #/impressum, #/datenschutz: a crawler folds a
 // fragment back into the document it hangs off, so listing them would only be
 // the home page a few more times. The footer links them, which is what counts.
+// The one exception is the licence page: /LICENSE is a real file (copied into
+// the bundle by scripts/copy-license.mjs), so it is a document of its own.
+entries.push(`  <url>
+    <loc>${ORIGIN}/LICENSE</loc>
+    <lastmod>${day}</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.2</priority>
+  </url>`);
 
 writeFileSync(join(root, 'public/sitemap.xml'),
 `<?xml version="1.0" encoding="UTF-8"?>

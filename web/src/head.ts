@@ -35,7 +35,7 @@ export function useHead(lang: Lang, t: Strings, tab: string) {
   useEffect(() => {
     const label: Record<string, string> = {
       public: t.public, mycase: t.mycase, centers: t.centers, help: t.help,
-      about: t.about, impressum: 'Impressum', datenschutz: 'Datenschutz',
+      about: t.about, impressum: 'Impressum', datenschutz: 'Datenschutz', license: t.openSource,
     };
     // The home tab gets the sentence that says what this is; the others get
     // their own name first, because that is what a row of browser tabs shows.

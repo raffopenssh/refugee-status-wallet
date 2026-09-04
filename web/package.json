@@ -9,7 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "og": "node scripts/make-og.mjs",
-    "seo": "node scripts/make-seo.mjs"
+    "seo": "node scripts/copy-license.mjs && node scripts/make-seo.mjs"
   },
   "dependencies": {
     "jsqr": "^1.4.0",
@@ -25,5 +25,6 @@
     "oxlint": "^1.75.0",
     "typescript": "~6.0.2",
     "vite": "^8.2.0"
-  }
+  },
+  "license": "MIT"
 }

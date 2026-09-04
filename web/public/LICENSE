@@ -1,0 +1,63 @@
+MIT License
+
+Copyright (c) 2026 Raffael Hickisch
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---------------------------------------------------------------------------
+
+Third-party data sources, APIs and assets used by this project
+
+The MIT licence above covers the code in this repository. The following
+external sources are referenced or embedded; each remains under its own terms.
+
+Data sources
+- Facility directory seed (server/db.js): names, kinds and operators of
+  Austrian reception, federal-care and detention facilities compiled from
+  public information of the
+  - Austrian Federal Ministry of the Interior (BMI) — https://www.bmi.gv.at/
+  - Bundesagentur fuer Betreuungs- und Unterstuetzungsleistungen (BBU GmbH) —
+    https://www.bbu.gv.at/
+  Approximate coordinates (~110 m) were entered by hand from public addresses.
+- Language selection (web/src/i18n.ts) follows the BMI asylum statistics
+  ("Asylstatistik") — https://www.bmi.gv.at/301/Statistiken/
+- Community-proposed facilities are contributed by users of the app and are
+  published under the same MIT terms (see the privacy notice, section 3.1).
+
+APIs
+- Browser Geolocation API (W3C), used on the device only; no position is
+  transmitted — https://www.w3.org/TR/geolocation/
+- Web Crypto API (W3C), for Ed25519 proof verification in the browser —
+  https://www.w3.org/TR/WebCryptoAPI/
+- No external map tiles, fonts, CDNs, analytics or third-party HTTP APIs are
+  loaded or called (enforced by the Content Security Policy in
+  web/vite.config.ts).
+
+Assets
+- App icon / favicon: Lucide "map-pin-check", ISC licence —
+  https://lucide.dev/icons/map-pin-check
+
+Software libraries (each under its own licence, see node_modules)
+- React (MIT) — https://react.dev/
+- Vite (MIT) — https://vite.dev/
+- qrcode.react (ISC) — https://github.com/zpao/qrcode.react
+- jsQR (Apache-2.0) — https://github.com/cozmo/jsQR
+- Express (MIT) — https://expressjs.com/
+- better-sqlite3 (MIT) — https://github.com/WiseLibs/better-sqlite3
+- SQLite (public domain) — https://sqlite.org/

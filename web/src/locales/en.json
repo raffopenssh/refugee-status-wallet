@@ -281,6 +281,7 @@
   "dirTitle": "All known facilities",
   "dirHint": "Every facility in the register, with how many counted cases report from it. Search matches name, place and operator.",
   "about": "About",
+  "openSource": "Open Source · Data",
   "nearbyM": "nearby",
   "centerSearch": "Search facility",
   "saveToGallery": "Save to my phone",

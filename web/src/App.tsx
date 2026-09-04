@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, Fragment, type ReactNode } from 'react';
 import Legal from './Legal';
+import License from './License';
 import About from './About';
 import { QRCodeSVG } from 'qrcode.react';
 import { LANGS, RTL, T, WHY, type Lang, type Strings } from './i18n';
@@ -19,10 +20,12 @@ import './index.css';
 type Trust = 'verified' | 'active' | 'new' | 'flagged';
 
 // 'centers' is the merged Facilities & figures tab (former "Centers" + "Statistics").
-type Tab = 'public' | 'mycase' | 'centers' | 'help' | 'about' | 'impressum' | 'datenschutz';
+type Tab = 'public' | 'mycase' | 'centers' | 'help' | 'about' | 'impressum' | 'datenschutz' | 'license';
 // Screens inside an open case. One at a time, always reachable from 'home'.
 type View = 'home' | 'checkin' | 'docs' | 'share' | 'appts' | 'family' | 'history' | 'proof' | 'key' | 'access';
-const TABS: Tab[] = ['public', 'mycase', 'centers', 'help', 'about', 'impressum', 'datenschutz'];
+const TABS: Tab[] = ['public', 'mycase', 'centers', 'help', 'about', 'impressum', 'datenschutz', 'license'];
+// German alias for the licence page; resolved before the tab lookup.
+const TAB_ALIAS: Record<string, Tab> = { lizenz: 'license' };
 const VIEWS: View[] = ['home', 'checkin', 'docs', 'share', 'appts', 'family', 'history', 'proof', 'key', 'access'];
 type PubRow = {
   anon_id: string; status: string | null; last_seen: string | null; checkins: number;
@@ -640,7 +643,7 @@ export default function App() {
   // segment, so a bookmark, a reload and the phone's back button all land
   // where the person was instead of dumping them back on the public table.
   const route = useRoute();
-  const tab: Tab = (TABS as string[]).includes(route[0]) ? route[0] as Tab : 'public';
+  const tab: Tab = TAB_ALIAS[route[0]] ?? ((TABS as string[]).includes(route[0]) ? route[0] as Tab : 'public');
   const setTab = (x: Tab) => navigate('/' + x);
   const helperForm = tab === 'mycase' && route[1] === 'helper';
   const setHelperForm = (on: boolean) => navigate(on ? '/mycase/helper' : '/mycase', true);
@@ -723,6 +726,7 @@ export default function App() {
       {tab === 'about' && <About route={route.slice(1)} />}
       {tab === 'impressum' && <Legal page="impressum" route={route.slice(1)} />}
       {tab === 'datenschutz' && <Legal page="datenschutz" route={route.slice(1)} />}
+      {tab === 'license' && <License route={route.slice(1)} />}
       <footer>
         {t.privacy}
         {/* Real hrefs, not click handlers: "copy link address" and
@@ -734,7 +738,12 @@ export default function App() {
           <a href="#/impressum" onClick={e => { e.preventDefault(); setTab('impressum'); }}>Impressum</a>
           {' · '}
           <a href="#/datenschutz" onClick={e => { e.preventDefault(); setTab('datenschutz'); }}>Datenschutz</a>
+          {' · '}
+          <a href="#/license" onClick={e => { e.preventDefault(); setTab('license'); }}>{t.openSource}</a>
         </div>
+        {/* Dynamic year: a footer that says last year is the first thing a
+            journalist notices about an abandoned project. */}
+        <div className="copyline">© {new Date().getFullYear()} refugeestatus.eu · MIT</div>
       </footer>
     </div>
   );

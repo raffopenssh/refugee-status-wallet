@@ -69,8 +69,8 @@ function ImpressumDE({ base }: P) {
       Einrichtungen — wird keine Gewähr übernommen. Für Inhalte externer Links sind deren
       Betreiber verantwortlich.</p>
     <AnchorH base={base} id="urheberrecht" text="Urheberrecht">Urheberrecht</AnchorH>
-    <p>Soweit nicht anders angegeben, stehen Software und aggregierte, anonymisierte Daten
-      unter einer offenen Lizenz zur Weiterverwendung zur Verfügung.</p>
+    <p>Die Software steht unter der MIT-Lizenz; aggregierte, anonymisierte Daten stehen zur
+      Weiterverwendung zur Verfügung. Lizenztext und alle Datenquellen: <a href="#/lizenz">Open Source · Daten</a>.</p>
   </>);
 }
 
@@ -93,8 +93,8 @@ function ImpressumEN({ base }: P) {
       particular the statuses and documents entered by users themselves and the directory of
       facilities. The operators of external links are responsible for their content.</p>
     <AnchorH base={base} id="urheberrecht" text="Copyright">Copyright</AnchorH>
-    <p>Unless stated otherwise, the software and aggregated, anonymised data are available for
-      reuse under an open licence.</p>
+    <p>The software is released under the MIT licence; aggregated, anonymised data are available
+      for reuse. Licence text and all data sources: <a href="#/license/en">Open Source · Data</a>.</p>
   </>);
 }
 
